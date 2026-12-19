@@ -38,4 +38,24 @@ async function readOriginRemote(root) {
         gitDir = path.resolve(root, match[1].trim())
         try {
           const common = await fs.readFile(path.join(gitDir, "commondir"), "utf8")
-          gitDir = path.resolve(gitDir, common>
+          gitDir = path.resolve(gitDir, common.trim())
+        } catch { /* ordinary .git file */ }
+      }
+    }
+    const config = await fs.readFile(path.join(gitDir, "config"), "utf8")
+    const remoteSection = config.match(/\[remote "origin"\]([\s\S]*?)(?=\n\[|$)/)
+    const url = remoteSection?.[1]?.match(/^\s*url\s*=\s*(.+)$/m)?.[1]?.trim()
+    if (!url) return null
+    return normalizeRemote(url)
+  } catch {
+    return null
+  }
+}
+
+function normalizeRemote(remote) {
+  let value = remote.trim().replace(/\.git$/i, "")
+  value = value.replace(/^git@([^:]+):/, "$1/")
+  value = value.replace(/^ssh:\/\//, "").replace(/^https?:\/\//, "")
+  value = value.replace(/^[^/@]+:[^/@]+@/, "")
+  return value.toLowerCase()
+}
