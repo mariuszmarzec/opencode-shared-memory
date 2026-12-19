@@ -1,0 +1,21 @@
+{
+  "name": "opencode-shared-memory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A global OpenCode plugin for sharing concise project knowledge across independent sessions.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@opencode/plugin": "^2.0.0"
+  }
+}
