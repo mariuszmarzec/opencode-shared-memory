@@ -89,7 +89,7 @@ function parseScalar(value) {
 }
 
 function quote(value) {
-  return JSON.stringify(string(value ?? ""))
+  return JSON.stringify(String(value ?? ""))
 }
 
 export function recordRelativePath(record) {
