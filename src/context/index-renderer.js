@@ -13,8 +13,8 @@ export async function renderProjectIndex(storage, projectKey, projectName, maxCh
   records.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
 
   const decisions = records.filter((record) => record.type === "decision")
-  const conventions = records.filter(record => ["convention", "architecture", "constraint"].includes(record.type))
-  const recent = records.filter(record => record.type === "session_summary" || record.type === "discovery" || record.type === "unresolved").slice(0, 8)
+  const conventions = records.filter((record) => ["convention", "architecture", "constraint"].includes(record.type))
+  const recent = records.filter((record) => record.type === "session_summary" || record.type === "discovery" || record.type === "unresolved").slice(0, 8)
 
   const lines = [
     `# Shared project memory: ${projectName}`,
@@ -22,11 +22,11 @@ export async function renderProjectIndex(storage, projectKey, projectName, maxCh
     "> Generated index. Markdown records in this folder are the source of truth.",
     "> Read the linked record before changing an accepted decision.",
     "",
-    `## Accepted decisions (${decisions.filter(r) => r.status === "accepted").length})`,
-    ...renderLinks(decisions.filter(r) => r.status === "accepted").slice(0, 20)),
+    `## Accepted decisions (${decisions.filter(r) => r.status === "accepted").length}`),
+    ...renderLinks(decisions.filter(r => r.status === "accepted").slice(0, 20)),
     "",
     `## Proposed decisions (${decisions.filter(r) => r.status !== "accepted").length})`,
-    ...renderLinks(decisions.filter(r) => r.status !== "accepted").slice(0, 10)),
+    ...renderLinks(decisions.filter(r => r.status !== "accepted").slice(0, 10)),
     "",
     "## Project constraints and conventions",
     ...renderLinks(conventions.slice(0, 12)),
@@ -50,7 +50,7 @@ export async function renderGlobalIndex(storage, maxChars = 3000) {
   for (const file of projectFiles) {
     const content = await storage.read(file)
     if (!content) continue
-    const title = content.split("\n").find(line => line.startsWith("# ")?.slice(2) || file
+    const title = content.split("\n").find(line => line.startsWith("# "))?.slice(2) || file
     projectRows.push(`- **${title}** — [project index](${file})`)
   }
   const globalRows = []
