@@ -13,18 +13,17 @@ export class OpenCodeLLMProvider extends MemoryLLMProvider {
       throw new Error("Memory LLM is not configured. Set llm.providerID and llm.modelID in the plugin options.")
     }
 
-    const generate = this.ctx.experimental?.generate?.text || this.ctx.generate?.text
+    const generate = this.ctx.experimental?.generate?.text
     if (typeof generate !== "function") {
-      throw new Error("This OpenCode build does not expose experimental.generate.text or generate.text")
+      throw new Error("This OpenCode build does not expose ctx.experimental.generate.text")
     }
 
     let timeout
     try {
       const result = await Promise.race([
-        generate.call(this.ctx.experimental?.generate ? this.ctx.experimental.generate : this.ctx.generate, {
+        generate.call(this.ctx.experimental.generate, {
           model: { providerID, id: modelID },
-          prompt,
-          options: { maxTokens: maxOutputTokens, temperature: 0.1 }
+          prompt
         }),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error(`Memory LLM timed out after ${timeoutMs}ms`)), timeoutMs)
