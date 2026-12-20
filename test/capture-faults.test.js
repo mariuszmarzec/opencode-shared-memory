@@ -6,7 +6,7 @@ import path from "node:path"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { MarkdownSearchProvider } from "../src/providers/search/markdown-search.js"
 import { MemoryService } from "../src/memory-service.js"
-import { createRecord, serializeRecord, parseRecord, parseConflict, serializeConflict, createConflict } from "../src/utils/records.js"
+import { createRecord, serializeRecord, parseConflict, serializeConflict, createConflict } from "../src/utils/records.js"
 import { resolveOptions } from "../src/config/options.js"
 
 const project = { key: "fault-project", name: "Fault project" }
@@ -26,10 +26,7 @@ test("canonical storage failure is not acknowledged and the same extraction can 
   const original = storage.write.bind(storage)
   let failOnce = true
   storage.write = async (file, content) => {
-    if (failOnce && file.includes("/decisions/")) {
-      failOnce = false
-      throw new Error("simulated atomic write failure")
-    }
+    if (failOnce && file.includes("/decisions/")) { failOnce = false; throw new Error("simulated atomic write failure") }
     return original(file, content)
   }
   const extraction = { decisions: [{ title: "Retry decision", decision: "Use stable IDs", subjectKey: "stable-ids" }] }
@@ -60,26 +57,24 @@ test("prepared multi-record journal rolls forward every after-image", async (t) 
   ]
   await storage.write(".transactions/simulated.json", JSON.stringify({ schema_version: 1, state: "prepared", project_key: project.key, conflict_id: conflict.id, operations: paths }))
   await service.recoverTransactions()
-  for (const item of paths) {
-    const content = await storage.read(item.path)
-    assert.equal(content, item.content)
-  }
+  for (const item of paths) assert.equal(await storage.read(item.path), item.content)
   assert.equal(await storage.read(".transactions/simulated.json"), null)
 })
 
-test("global accepted decision can conflict with project proposal and resolve in global storage", async (t) => {
+test("project proposal conflicts with global accepted decision and resolves in project scope", async (t) => {
   const { service, storage } = await setup(t)
   const accepted = createRecord({ type: "decision", project: "global", projectKey: "global", title: "Persistence", status: "accepted", subjectKey: "local-persistence", body: "Use SQLDelight for local persistence" })
   await storage.write("global/decisions/" + accepted.id + ".md", serializeRecord(accepted))
   const proposal = { title: "Persistence alternative", decision: "Replace SQLDelight with DataStore", subjectKey: "local-persistence" }
   await service.saveExtraction({ project, extraction: { decisions: [proposal] } })
+  const proposed = (await service.listRecords(project.key)).find((r) => r.title === proposal.title)
   await service.detectAndPersistConflicts(project.key)
   const conflict = (await service.listConflicts(project.key))[0]
-  assert.equal(conflict.project_key, "global")
+  assert.equal(conflict.project_key, project.key)
   const result = await service.resolveConflict({ conflictId: conflict.id, expectedVersion: conflict.version, action: "kept_existing", evidence: "User explicitly keeps current" }, project.key)
   assert.equal(result.resolved, true)
-  assert.equal(parseConflict(await storage.read("global/conflicts/" + conflict.id + ".json")).status, "resolved")
-  assert.equal((await service.read(proposal.id, project.key)).status, "rejected")
+  assert.equal(parseConflict(await storage.read("projects/" + project.key + "/conflicts/" + conflict.id + ".json")).status, "resolved")
+  assert.equal((await service.read(proposed.id, project.key)).status, "rejected")
 })
 
 test("global accepted decision is not leaked into a different project scope", async (t) => {
