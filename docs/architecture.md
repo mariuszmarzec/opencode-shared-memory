@@ -36,6 +36,7 @@ OpenCode V2 plugin
 8. The search provider never owns the canonical record data.
 9. LLM/provider errors do not block normal coding sessions; they are logged and capture is skipped.
 10. Tool and reasoning messages are not passed to extraction; only user and assistant text parts are considered.
+11. The project key is stable across independent sessions of the same project; it never depends on per-session identifiers.
 
 ## Provider contracts
 
@@ -57,9 +58,20 @@ MVP adapter: `FilesystemStorage`, atomic writes, path traversal protection, rest
 
 MVP adapter: `MarkdownSearchProvider`, lexical scoring with no database. Future vector adapters can rebuild from canonical Markdown at startup, receive record upserts, and remove expired IDs. Their index is a disposable cache; it must never become the only copy of knowledge. The `EmbeddingProvider` interface is separate and optional.
 
+## Project identity
+
+The project key names the memory directory that holds one project's records (`projects/<project-key>/`):
+
+- Git repositories: the key is derived from the normalized `origin` remote URL, so every checkout of the same repository shares one key.
+- Non-git directories: the key is derived from the directory's absolute path.
+
+The key is deliberately independent of OpenCode's per-session project ID. Session-scoped identifiers can differ between sessions of the same directory and would fragment one directory's memory into multiple keys.
+
 ## Privacy model
 
 Capture exclusion is intentionally different from read access. `excludeAgents`, directory globs, project keys, and marker files prevent writing. They do not prevent index injection or read-only memory tools. This lets Manul retrieve developer decisions without publishing its own activity into the shared store.
+
+Plugin default: `privacy.excludeAgents` is `["manul"]`, so Manul sessions are read-only publishers-off by default. An operator who wants Manul (or any other agent) to publish shared memory can set `privacy.excludeAgents` and `privacy.excludeDirectoryPatterns` to empty lists in their own plugin options. That is a per-installation configuration choice, not the plugin default.
 
 ## Session lifecycle
 

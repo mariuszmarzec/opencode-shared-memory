@@ -32,6 +32,15 @@ Add these options to the options object of the global plugin declaration in ~/.c
 }
 \`\`\`
 
+## Project identity
+
+Each project's memory lives under `projects/<project-key>/` in the storage root. The key is stable across independent sessions:
+
+- In a git repository it is derived from the normalized `origin` remote URL, so every checkout of the same repository shares one key.
+- In a non-git directory it is derived from the directory's absolute path.
+
+The key deliberately does not include OpenCode's per-session project ID; including it would fragment one directory's memory into a different key for each session.
+
 ## Memory lifetime
 
 Temporary memory categories have separate configurable lifetimes, in days:
@@ -58,10 +67,12 @@ Use the exact provider and model IDs exposed by your OpenCode installation, not 
 
 ## Manul privacy
 
+The plugin default is `privacy.excludeAgents: ["manul"]`: Manul sessions can read shared memory but do not publish their own context by default.
+
 To exclude a generic agent that runs Manul tasks:
 
 - add its OpenCode agent ID to privacy.excludeAgents; or
 - configure a glob for Manul's dedicated workspace directories; or
 - place .opencode-shared-memory-private in each Manul workspace root.
 
-Excluded sessions can still receive shared knowledge and use the read-only memory tools.
+To allow Manul (or any other agent) to publish shared memory, set `privacy.excludeAgents` and `privacy.excludeDirectoryPatterns` to empty lists in your own plugin options. Read access is unaffected either way: excluded sessions can still receive shared knowledge and use the read-only memory tools.

@@ -71,7 +71,7 @@ export default Plugin.define({
       return state;
     };
 
-    const projectFor = async (state) => resolveProject(state.directory || ctx.location.directory, state.projectID || "unknown");
+    const projectFor = async (state) => resolveProject(state.directory || ctx.location.directory);
 
     const isExcluded = async (state, seen = new Set()) => {
       if (!state || (state.id && seen.has(state.id))) return true;

@@ -3,12 +3,15 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import { slugify } from "./text.js"
 
-export async function resolveProject(directory, fallbackProjectID = "unknown") {
+export async function resolveProject(directory) {
   const cwd = path.resolve(directory || process.cwd())
   const gitRoot = await findGitRoot(cwd)
   const root = gitRoot || cwd
   const remote = gitRoot ? await readOriginRemote(gitRoot) : null
-  const identity = remote || `${fallbackProjectID}:${root}`
+  // Non-git directories are identified by their absolute path. Including a
+  // per-session project ID here would fragment the same directory's memory
+  // across independent sessions.
+  const identity = remote || root
   const name = remote ? remote.split(/[/:]/).filter(Boolean).at(-1).replace(/\.git$/i, "") : path.basename(root) || "project"
   const key = `${slugify(name)}-${createHash("sha256").update(identity).digest("hex").slice(0, 8)}`
   return { key, name, directory: root, isGit: Boolean(gitRoot) }
