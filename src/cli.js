@@ -68,7 +68,7 @@ async function runSwitch(args, io) {
     ? resolvePath(args.sqlitePath || options.storage?.sqlitePath || path.join(storagePath, "shared-memory.sqlite"))
     : null
   const targetMarkdownPath = targetProvider === "markdown"
-    ? resolvePath(args.markdownPath || await uniquePath(storagePath + ".markdown-" + stamp))
+    ? (args.markdownPath ? resolvePath(args.markdownPath) : await uniquePath(storagePath + ".markdown"))
     : null
 
   const lockStorage = new FilesystemStorage(storagePath)
@@ -97,6 +97,9 @@ async function runSwitch(args, io) {
       const conflicts = []
       if ((targetSnapshot.records.length || targetSnapshot.conflicts.length) && !targetAlreadyMigrated) {
         conflicts.push("target already contains data that does not exactly match the source")
+      }
+      if (targetProvider === "markdown" && targetExists && !targetAlreadyMigrated) {
+        conflicts.push("Markdown target path already exists; choose a fresh --markdown-path rather than replacing an existing directory")
       }
       const plan = {
         source: sourceProvider,
