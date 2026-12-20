@@ -116,6 +116,7 @@ function createEventStream() {
       if (consumed >= count) return Promise.resolve()
       return new Promise((resolve) => consumedWaiters.push({ count, resolve }))
     },
+    get isClosed() { return closed },
     close() {
       closed = true
       for (const waiter of waiters.splice(0)) waiter({ done: true })
@@ -181,7 +182,7 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.equal((await persistedRecords(h, provider)).length, 1)
 
     await h.cleanup()
-    assert.equal(h.streamState.value, h.streamState.value)
+    assert.equal(h.streamState.value.isClosed, true)
   })
 
   test("plugin retries session context failures without losing a capture (" + provider + ")", async (t) => {
