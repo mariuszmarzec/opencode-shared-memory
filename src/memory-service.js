@@ -20,6 +20,14 @@ export class MemoryService {
     await this.storage.ensure()
     await this.storage.ensureDirectory?.("projects")
     await this.storage.ensureDirectory?.("global")
+    const markerContent = await this.storage.read(".storage-mode.json")
+    if (markerContent) {
+      let marker
+      try { marker = JSON.parse(markerContent) } catch { throw new Error("Shared memory storage mode marker is malformed; refusing to guess the active backend") }
+      if (marker.provider !== this.store.provider) throw new Error("Shared memory backend changed to " + marker.provider + "; restart OpenCode to load the active store")
+    } else {
+      await this.storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider: this.store.provider, updated_at: new Date().toISOString() }, null, 2) + "\n")
+    }
     await this.store.initialize()
     await this.searchProvider.initialize?.(this.store)
     await this.cleanupExpired()
@@ -29,11 +37,26 @@ export class MemoryService {
 
   async close() { await this.store.close?.() }
   async recoverTransactions() { await this.store.recoverTransactions?.() }
+  async assertActiveStore() {
+    const content = await this.storage.read(".storage-mode.json")
+    if (!content) return
+    let marker
+    try { marker = JSON.parse(content) } catch { throw new Error("Shared memory storage mode marker is malformed") }
+    if (marker.provider && marker.provider !== this.store.provider) {
+      throw new Error("Shared memory backend switched to " + marker.provider + "; this OpenCode process is using stale " + this.store.provider + " storage. Restart OpenCode.")
+    }
+  }
+  async withStorageWriteLock(callback) {
+    return this.storage.withLock("storage-writes", async () => {
+      await this.assertActiveStore()
+      return callback()
+    })
+  }
 
   async saveExtraction({ project, extraction, createdAt = new Date() }) {
     if (!project?.key) throw new Error("Project identity is required to save memory")
     if (!extraction || typeof extraction !== "object") return { saved: false, files: [], committed: true }
-    return this.withProjectLock(project.key, () => this.storage.withLock("project-" + project.key, async () => {
+    return this.withStorageWriteLock(() => this.withProjectLock(project.key, () => this.storage.withLock("project-" + project.key, async () => {
       const files = [], indexed = []
       const persist = async (record) => {
         const saved = await this.upsertRecord(record)
@@ -76,12 +99,13 @@ export class MemoryService {
       }
       if (files.length) await this.safeIndex(indexed, project)
       return { saved: Boolean(files.length), files, records: indexed.length, committed: true, reason: files.length ? undefined : "no-new-or-updated-records" }
-    }))
+    })))
   }
 
-  async upsertRecord(record) { return this.store.upsertRecord(record) }
+  async upsertRecord(record) { await this.assertActiveStore(); return this.store.upsertRecord(record) }
 
   async listRecords(key) {
+    await this.assertActiveStore()
     return this.store.listRecords({
       projectKey: key || null, scope: key ? "project" : "all",
       visibility: "shared", includeExpired: false
@@ -89,11 +113,12 @@ export class MemoryService {
   }
 
   async listConflicts(key, { status = "open" } = {}) {
+    await this.assertActiveStore()
     return this.store.listConflicts({ projectKey: key || null, status })
   }
 
   async detectAndPersistConflicts(key) {
-    return this.withProjectLock(key, () => this.storage.withLock("project-" + key, async () => {
+    return this.withStorageWriteLock(() => this.withProjectLock(key, () => this.storage.withLock("project-" + key, async () => {
       const records = await this.listRecords(key)
       const accepted = records.filter((record) => record.type === "decision" && record.status === "accepted" && record.subjectKey)
       const proposals = records.filter((record) => record.type === "decision" && record.status === "proposed" && record.subjectKey)
@@ -118,10 +143,11 @@ export class MemoryService {
         }
       }
       return output
-    }))
+    })))
   }
 
   async read(id, key = null) {
+    await this.assertActiveStore()
     if (!/^[a-z0-9][a-z0-9._-]{1,159}$/i.test(String(id || ""))) throw new Error("Invalid memory record ID")
     const record = await this.store.getRecord(id, { projectKey: key, includeExpired: false })
     if (!record || record.visibility !== "shared") return null
@@ -129,6 +155,7 @@ export class MemoryService {
   }
 
   async readConflict(id, key) {
+    await this.assertActiveStore()
     const conflict = await this.store.getConflict(id)
     if (!conflict || (key && conflict.project_key !== "global" && conflict.project_key !== key)) return null
     return {
@@ -144,7 +171,7 @@ export class MemoryService {
     const initial = await this.readConflict(conflictId, key)
     if (!initial) throw new Error("Conflict not found")
     const lockKey = initial.project_key
-    return this.withProjectLock(lockKey, () => this.storage.withLock("project-" + lockKey, async () => {
+    return this.withStorageWriteLock(() => this.withProjectLock(lockKey, () => this.storage.withLock("project-" + lockKey, async () => {
       const conflict = await this.readConflict(conflictId, key)
       if (!conflict) throw new Error("Conflict not found")
       if (conflict.status !== "open" || conflict.version !== Number(expectedVersion)) return { resolved: false, stale: true, conflict }
@@ -175,7 +202,7 @@ export class MemoryService {
       await this.store.applyChanges({ upsertRecords: updates, upsertConflicts: [resolved] })
       await this.safeIndex(updates, { key, name: accepted.project })
       return { resolved: true, conflict: resolved }
-    }))
+    })))
   }
 
   async safeIndex(records, project) {
@@ -188,6 +215,7 @@ export class MemoryService {
   }
 
   async search({ query, projectKey, scope = "project", limit } = {}) {
+    await this.assertActiveStore()
     await this.detectAndPersistConflicts(projectKey)
     const hits = await this.searchProvider.search({ query, projectKey, scope, limit: limit || this.options.search.maxResults })
     const conflicts = await this.listConflicts(projectKey)
@@ -202,9 +230,13 @@ export class MemoryService {
     return hits
   }
 
-  async readProjectIndex(key) { return this.storage.read("projects/" + key + "/INDEX.md") }
+  async readProjectIndex(key) { await this.assertActiveStore(); return this.storage.read("projects/" + key + "/INDEX.md") }
 
   async cleanupExpired(now = new Date()) {
+    return this.withStorageWriteLock(async () => this.cleanupExpiredUnlocked(now))
+  }
+
+  async cleanupExpiredUnlocked(now = new Date()) {
     const records = await this.store.listRecords({ includeExpired: true, visibility: null })
     const removed = [], changed = new Map(), rescheduled = []
     for (const record of records) {
@@ -253,7 +285,7 @@ export class MemoryService {
 
   async rebuildGlobalIndex() {
     const records = await this.store.listRecords({ scope: "global", includeExpired: false, visibility: "shared" })
-    const conflicts = await this.store.listConflicts({ status: "open" })
+    const conflicts = await this.store.listConflicts({ projectKey: "global", status: "open" })
     const content = await renderGlobalIndex(this.storage, 3000, new Date(), records, conflicts)
     await this.storage.write("INDEX.md", content)
     return content
