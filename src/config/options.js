@@ -7,49 +7,47 @@ const DEFAULTS = Object.freeze({
   storage: { provider: "filesystem" },
   search: { provider: "files", maxResults: 8, maxScanFiles: 5000 },
   llm: {
-    provider: "opencode",
-    providerID: "",
-    modelID: "",
-    maxInputChars: 14000,
-    maxOutputTokens: 1800,
-    timeoutMs: 30000
+    provider: "opencode", providerID: "", modelID: "",
+    maxInputChars: 14000, maxOutputTokens: 1800, timeoutMs: 30000
   },
   retention: {
     sessionSummariesDays: 60,
     discoveriesDays: 60,
     unresolvedDays: 60,
+    proposedDecisionsDays: 60,
     cleanupIntervalHours: 24
   },
   privacy: {
-    excludeAgents: ["manul"],
-    excludeDirectoryPatterns: [],
+    excludeAgents: ["manul"], excludeDirectoryPatterns: [],
     privateMarkerFiles: [".opencode-shared-memory-private"],
-    excludeProjectKeys: [],
-    excludeIfParentExcluded: true
+    excludeProjectKeys: [], excludeIfParentExcluded: true
   },
   context: {
-    maxIndexChars: 4200,
-    maxRetrievedChars: 1100,
-    autoRetrieveResults: 2,
-    injectGlobalIndex: true,
-    injectProjectIndex: true
+    maxIndexChars: 4200, maxRetrievedChars: 1100, autoRetrieveResults: 2,
+    injectGlobalIndex: true, injectProjectIndex: true
   },
   capture: {
-    enabled: true,
-    includeFailedExecutions: true,
-    minConversationChars: 120,
-    maxMessages: 24,
-    maxMessageChars: 6000
+    enabled: true, includeFailedExecutions: true, minConversationChars: 120,
+    maxMessages: 24, maxMessageChars: 6000
   }
 })
 
+function clone(value) {
+  if (Array.isArray(value)) return value.map(clone)
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]))
+  }
+  return value
+}
+
 function merge(base, override) {
-  const output = { ...base }
+  const output = clone(base)
   for (const [key, value] of Object.entries(override || {})) {
-    if (value && typeof value === "object" && !Array.isArray(value) && base[key] && typeof base[key] === "object") {
-      output[key] = merge(base[key], value)
+    if (value && typeof value === "object" && !Array.isArray(value) &&
+        output[key] && typeof output[key] === "object" && !Array.isArray(output[key])) {
+      output[key] = merge(output[key], value)
     } else {
-      output[key] = value
+      output[key] = Array.isArray(value) ? [...value] : value
     }
   }
   return output
@@ -75,7 +73,18 @@ export function resolveOptions(input = {}) {
   options.context.autoRetrieveResults = clamp(options.context.autoRetrieveResults, 0, 10, 2)
   options.capture.maxMessages = clamp(options.capture.maxMessages, 2, 100, 24)
   options.capture.maxMessageChars = clamp(options.capture.maxMessageChars, 300, 20000, 6000)
+
+  // 0, null and "never" mean that the category does not expire automatically.
+  for (const key of ["sessionSummariesDays", "discoveriesDays", "unresolvedDays", "proposedDecisionsDays"]) {
+    options.retention[key] = normalizeRetentionDays(options.retention[key], DEFAULTS.retention[key])
+  }
+  options.retention.cleanupIntervalHours = clamp(options.retention.cleanupIntervalHours, 1, 720, 24)
   return options
+}
+
+function normalizeRetentionDays(value, fallback) {
+  if (value === 0 || value === "0" || value === null || value === "never") return 0
+  return Math.floor(clamp(value, 1, 36500, fallback))
 }
 
 function clamp(value, min, max, fallback) {
