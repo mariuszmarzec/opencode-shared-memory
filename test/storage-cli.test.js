@@ -62,7 +62,11 @@ async function invoke(args, io) {
   assert.equal(result, 0, io.errors.join("\n"))
 }
 function configOptions(configPath) {
-  return fs.readFile(configPath, "utf8").then((source) => JSON.parse(source))
+  return fs.readFile(configPath, "utf8").then((source) => {
+    const withoutComments = source.replace(/^\\s*\\/\\/.*$/gm, "")
+    const withoutTrailingCommas = withoutComments.replace(/,\\s*([}\\]])/g, "$1")
+    return JSON.parse(withoutTrailingCommas)
+  })
 }
 
 test("storage CLI status, dry-run, Markdown -> SQLite -> Markdown -> SQLite and config preservation", { timeout: 60000 }, async (t) => {
