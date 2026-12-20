@@ -74,6 +74,9 @@ export function resolveOptions(input = {}) {
   options.capture.maxMessages = clamp(options.capture.maxMessages, 2, 100, 24)
   options.capture.maxMessageChars = clamp(options.capture.maxMessageChars, 300, 20000, 6000)
 
+  if (!options.retention || typeof options.retention !== "object" || Array.isArray(options.retention)) {
+    options.retention = clone(DEFAULTS.retention)
+  }
   // 0, null and "never" mean that the category does not expire automatically.
   for (const key of ["sessionSummariesDays", "discoveriesDays", "unresolvedDays", "proposedDecisionsDays"]) {
     options.retention[key] = normalizeRetentionDays(options.retention[key], DEFAULTS.retention[key])
