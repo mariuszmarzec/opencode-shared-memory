@@ -5,6 +5,7 @@
 export class MemoryStore {
   async initialize() { throw new Error("MemoryStore.initialize() not implemented") }
   async close() {}
+  async recoverTransactions() {}
   async getRecord(_id, _filters = {}) { throw new Error("MemoryStore.getRecord() not implemented") }
   async listRecords(_filters = {}) { throw new Error("MemoryStore.listRecords() not implemented") }
   async insertRecord(_record) { throw new Error("MemoryStore.insertRecord() not implemented") }
