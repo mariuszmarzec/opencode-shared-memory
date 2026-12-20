@@ -88,20 +88,35 @@ export function parseRecord(content, filePath = "") {
   const match = String(content || "").match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/)
   if (!match) return null
   const metadata = {}
-  for (const line of match[1].split("\n")) { const colon = line.indexOf(":"); if (colon > 0) metadata[line.slice(0, colon).trim()] = parseScalar(line.slice(colon + 1).trim()) }
+  for (const line of match[1].split("\n")) {
+    const colon = line.indexOf(":")
+    if (colon > 0) {
+      const key = line.slice(0, colon).trim()
+      if (Object.hasOwn(metadata, key)) return null
+      metadata[key] = parseScalar(line.slice(colon + 1).trim())
+    }
+  }
   const body = match[2].replace(/^# .+\n?/, "").trim()
   if (!metadata.id) return null
   const createdAt = metadata.created_at ? new Date(metadata.created_at) : null
   const updatedAt = metadata.updated_at ? new Date(metadata.updated_at) : createdAt
   const expiresAt = metadata.expires_at && metadata.expires_at !== "null" ? new Date(metadata.expires_at) : null
+  if (createdAt && !Number.isFinite(createdAt.getTime())) return null
+  if (updatedAt && !Number.isFinite(updatedAt.getTime())) return null
+  if (metadata.expires_at && metadata.expires_at !== "null" && (!expiresAt || !Number.isFinite(expiresAt.getTime()))) return null
+  if (metadata.tags !== undefined && (!Array.isArray(metadata.tags) || metadata.tags.some((tag) => typeof tag !== "string"))) return null
+  if (metadata.metadata !== undefined && (!metadata.metadata || typeof metadata.metadata !== "object" || Array.isArray(metadata.metadata))) return null
+  if (metadata.approval_evidence !== undefined && (!metadata.approval_evidence || typeof metadata.approval_evidence !== "object" || Array.isArray(metadata.approval_evidence))) return null
+  const schemaVersion = Number(metadata.schema_version || 1)
+  const recordVersion = Number(metadata.record_version || 1)
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || !Number.isInteger(recordVersion) || recordVersion < 1) return null
   return {
     id: String(metadata.id), type: String(metadata.type || "unknown"), project: String(metadata.project || "global"),
     projectKey: String(metadata.project_key || "global"), scope: String(metadata.scope || (metadata.project_key === "global" ? "global" : "project")),
     title: String(metadata.title || "Untitled"), status: String(metadata.status || "observed"),
-    visibility: String(metadata.visibility || "shared"), createdAt: createdAt && Number.isFinite(createdAt.getTime()) ? createdAt : null,
-    updatedAt: updatedAt && Number.isFinite(updatedAt.getTime()) ? updatedAt : null,
-    expiresAt: expiresAt && Number.isFinite(expiresAt.getTime()) ? expiresAt : null,
-    schemaVersion: Number(metadata.schema_version || 1), recordVersion: Number(metadata.record_version || 1),
+    visibility: String(metadata.visibility || "shared"), createdAt,
+    updatedAt, expiresAt,
+    schemaVersion, recordVersion,
     tags: Array.isArray(metadata.tags) ? metadata.tags : [], metadata: cloneObject(metadata.metadata),
     subjectKey: normalizeSubjectKey(metadata.subject_key), supersedes: metadata.supersedes || null,
     supersededBy: metadata.superseded_by || null, approvalEvidence: metadata.approval_evidence || null,
