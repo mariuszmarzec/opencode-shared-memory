@@ -2,31 +2,63 @@
 
 A global OpenCode V2 plugin that shares concise, curated project knowledge across independent sessions and workspaces.
 
-## MVP
+## Storage modes
 
-- Markdown files are the canonical source of truth.
-- A configured OpenCode model extracts decisions, constraints, discoveries and short session summaries.
-- No local model, Ollama, embeddings or vector database is required.
-- File-based lexical search is the default.
-- memory.search and memory.read expose full records when needed.
-- Memory lifetime is configurable per category; temporary records default to 60 days.
-- Accepted decisions, constraints, conventions and architecture records do not expire.
-- Manul sessions can read shared knowledge but are excluded from publishing by default.
+Shared Memory supports two canonical storage backends:
+
+- **Markdown** — human-readable files, portable backups and the default for existing installations.
+- **SQLite + FTS5** — a local relational database with atomic record updates, structured filters and ranked lexical full-text search.
+
+Only one backend is active and writable at a time. SQLite is opt-in; installing or updating the plugin does not migrate or change an existing user's storage. Markdown remains a first-class backend and the bidirectional interchange format.
+
+FTS5 is lexical full-text search, not vector or semantic search. It does not infer synonyms or equivalent meaning. No embeddings, Ollama, Caracal, Chroma, remote database or MCP service is required.
 
 ## Installation
 
-\`\`\`sh
+```sh
 npm install
 npm test
-\`\`\`
+```
 
-Register the absolute repository path as a global OpenCode plugin and configure exact LLM provider/model IDs from your OpenCode installation. See docs/configuration.md for the full options.
+Register the absolute repository path as a global OpenCode plugin and configure exact LLM provider/model IDs from your OpenCode installation. See [configuration](docs/configuration.md).
+
+## Storage CLI
+
+The package exposes `opencode-shared-memory`:
+
+```sh
+# Inspect the currently configured backend and verify its store
+opencode-shared-memory storage status
+
+# Preview a migration without writing files or changing configuration
+opencode-shared-memory storage switch --to sqlite --dry-run
+
+# Migrate, verify hashes, back up source/config and activate SQLite
+opencode-shared-memory storage switch --to sqlite --apply
+
+# Export the current SQLite state into a fresh Markdown store
+opencode-shared-memory storage switch --to markdown --dry-run
+opencode-shared-memory storage switch --to markdown --apply
+```
+
+Use `--config /absolute/path/to/opencode.json` when more than one OpenCode configuration candidate exists or auto-discovery is ambiguous. A migration refuses a non-empty divergent destination. The source store and timestamped backups are retained. The CLI does not stop or restart OpenCode: restart/reload it after a successful switch.
+
+See [storage migration and rollback](docs/storage-migration.md) for safety behavior, staging, verification, backups and recovery.
+
+## Memory lifecycle
+
+- A configured OpenCode model extracts decisions, constraints, discoveries and short session summaries.
+- Extraction creates proposals only. Accepted decisions change only after explicit conflict resolution.
+- `memory.search`, `memory.read` and conflict tools expose full records when needed.
+- Memory lifetime is configurable per category; temporary records default to 60 days.
+- Accepted decisions, constraints, conventions and architecture records do not expire.
+- Manul sessions can read shared knowledge but are excluded from publishing by default.
 
 ## Memory lifetime
 
 The plugin accepts independent day limits in the retention object:
 
-\`\`\`json
+```json
 {
   "retention": {
     "sessionSummariesDays": 60,
@@ -36,8 +68,8 @@ The plugin accepts independent day limits in the retention object:
     "cleanupIntervalHours": 12
   }
 }
-\`\`\`
+```
 
 For any Days field, 0, null, or "never" disables automatic expiry. Changes apply retroactively to surviving records, based on their original creation date. Accepted decisions and durable constraints/conventions remain permanent.
 
-See docs/architecture.md, docs/configuration.md, and issue #1.
+See [architecture](docs/architecture.md), [configuration](docs/configuration.md), [storage migration](docs/storage-migration.md), and [Issue #2](https://github.com/mariuszmarzec/opencode-shared-memory/issues/2).
