@@ -1,27 +1,25 @@
-# Configuration example
+# Configuration
 
-Add to `~/.config/opencode/opencode.json` or `opencode.jsonc`:
+Add these options to the options object of the global plugin declaration in ~/.config/opencode/opencode.json or opencode.jsonc:
 
-```jsonc
+\`\`\`jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [
+  "plugin": [
     {
       "package": "/absolute/path/to/opencode-shared-memory",
       "options": {
         "storagePath": "~/.local/share/opencode/shared-memory",
-        "storage": { "provider": "filesystem" },
         "llm": {
-          "provider": "opencode",
           "providerID": "YOUR_PROVIDER_ID",
-          "modelID": "YOUR_CHEAP_MODEL_ID",
-          "maxInputChars": 14000,
-          "maxOutputTokens": 1800,
-          "timeoutMs": 30000
+          "modelID": "YOUR_CHEAP_MODEL_ID"
         },
-        "search": {
-          "provider": "files",
-          "maxResults": 8
+        "retention": {
+          "sessionSummariesDays": 60,
+          "discoveriesDays": 60,
+          "unresolvedDays": 60,
+          "proposedDecisionsDays": 60,
+          "cleanupIntervalHours": 24
         },
         "privacy": {
           "excludeAgents": ["manul"],
@@ -32,14 +30,38 @@ Add to `~/.config/opencode/opencode.json` or `opencode.jsonc`:
     }
   ]
 }
-```
+\`\`\`
 
-Do not use the friendly model label as `modelID` unless OpenCode reports the exact same ID. Check the `providerID` and `modelID` configured in your OpenCode model picker/provider list.
+## Memory lifetime
+
+Temporary memory categories have separate configurable lifetimes, in days:
+
+| Option | Applies to | Default |
+|---|---|---:|
+| retention.sessionSummariesDays | Summaries of completed sessions | 60 |
+| retention.discoveriesDays | Discoveries and rejected approaches | 60 |
+| retention.unresolvedDays | Open questions and unresolved work | 60 |
+| retention.proposedDecisionsDays | Decisions not explicitly accepted by the user | 60 |
+| retention.cleanupIntervalHours | Maximum interval between cleanup checks | 24 |
+
+Set a Days value to a positive integer to choose the lifetime. Set it to 0, null, or "never" to disable automatic expiry for that category.
+
+Changes apply retroactively to records that still exist. At startup and during cleanup, the plugin recalculates expires_at from each record's original created_at using the current configuration. Shortening retention can delete older records at the next cleanup; extending retention can preserve records that have not yet been removed.
+
+Accepted decisions never expire. Project constraints, conventions and architecture records are durable and do not expire. Proposed decisions use proposedDecisionsDays, not discoveriesDays.
+
+Cleanup runs on plugin startup and is checked after terminal session events. It runs no more frequently than the configured cleanupIntervalHours.
+
+## Model configuration
+
+Use the exact provider and model IDs exposed by your OpenCode installation, not friendly display labels unless OpenCode reports the same ID.
+
+## Manul privacy
 
 To exclude a generic agent that runs Manul tasks:
 
-- add its OpenCode agent ID to `privacy.excludeAgents`; or
-- configure a glob covering only Manul's dedicated workspace directories; or
-- place `.opencode-shared-memory-private` in each Manul workspace root.
+- add its OpenCode agent ID to privacy.excludeAgents; or
+- configure a glob for Manul's dedicated workspace directories; or
+- place .opencode-shared-memory-private in each Manul workspace root.
 
-Excluded sessions still receive shared knowledge through injected indexes and `memory_search`/`memory_read` tools.
+Excluded sessions can still receive shared knowledge and use the read-only memory tools.
