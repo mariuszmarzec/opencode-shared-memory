@@ -66,7 +66,8 @@ export function recordRelativePath(record) {
   return base + "/" + folder + "/" + record.id + (record.type === "decision_conflict" ? ".json" : ".md")
 }
 export function temporaryExpiry(type, createdAt, retention = {}, status = "proposed") {
-  if (type === "decision" && status === "accepted") return null; if (PERMANENT_TYPES.has(type)) return null
+  if (type === "decision" && ["accepted", "superseded"].includes(status)) return null
+  if (PERMANENT_TYPES.has(type)) return null
   const key = type === "session_summary" ? "sessionSummariesDays" : type === "discovery" ? "discoveriesDays" : type === "unresolved" ? "unresolvedDays" : type === "decision" ? "proposedDecisionsDays" : null
   if (!key || (!TEMPORARY_TYPES.has(type) && type !== "decision")) return null
   const days = Number(retention[key] ?? 0); if (!Number.isFinite(days) || days <= 0) return null
