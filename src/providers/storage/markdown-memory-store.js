@@ -87,14 +87,18 @@ export class MarkdownMemoryStore extends MemoryStore {
     const rows = await this.listConflicts({ status: null })
     return rows.find((item) => item.id === id) || null
   }
-  async listConflicts({ projectKey = null, status = "open" } = {}) {
+  async listConflicts({ projectKey = null, status = "open", strict = false } = {}) {
     const roots = projectKey ? ["projects/" + projectKey, "global"] : ["projects", "global"]
     const files = []
     for (const root of roots) files.push(...await this.storage.list(root))
-    const output = []
+    const output = [], seen = new Set()
     for (const file of files.filter((item) => item.endsWith(".json") && item.includes("/conflicts/")).sort()) {
-      const item = parseConflict(await this.storage.read(file))
-      if (!item || (projectKey && item.project_key !== "global" && item.project_key !== projectKey) || (status && item.status !== status)) continue
+      const content = await this.storage.read(file)
+      const item = parseConflict(content)
+      if (!item) { if (strict) throw new Error("Malformed decision conflict record: " + file); continue }
+      if (seen.has(item.id)) throw new Error("Duplicate decision conflict ID: " + item.id)
+      seen.add(item.id)
+      if ((projectKey && item.project_key !== "global" && item.project_key !== projectKey) || (status && item.status !== status)) continue
       output.push(item)
     }
     return output.sort((a, b) => a.created_at.localeCompare(b.created_at))
