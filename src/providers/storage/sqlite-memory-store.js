@@ -7,14 +7,24 @@ import { parseRecord, serializeRecord, toRecordPayload, hashRecord, parseConflic
 const SCHEMA_VERSION = 1
 
 export class SqliteMemoryStore extends MemoryStore {
-  constructor(databasePath, { busyTimeout = 5000 } = {}) {
+  constructor(databasePath, { busyTimeout = 5000, readonly = false } = {}) {
     super()
     if (!databasePath) throw new TypeError("sqlitePath is required")
     this.databasePath = path.resolve(databasePath)
     this.busyTimeout = Math.max(100, Number(busyTimeout) || 5000)
+    this.readonly = Boolean(readonly)
+    this.provider = "sqlite"
     this.db = null
   }
   async initialize() {
+    if (this.readonly) {
+      this.db = new Database(this.databasePath, { readonly: true, fileMustExist: true, timeout: this.busyTimeout })
+      this.db.pragma("busy_timeout = " + this.busyTimeout)
+      const requiredTables = ["schema_migrations", "records", "records_fts", "conflicts"]
+      const tables = new Set(this.db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").all().map((row) => row.name))
+      for (const table of requiredTables) if (!tables.has(table)) throw new Error("SQLite memory database is missing required table: " + table)
+      return this.verifyFts5()
+    }
     await fs.mkdir(path.dirname(this.databasePath), { recursive: true })
     this.db = new Database(this.databasePath, { timeout: this.busyTimeout })
     this.db.pragma("foreign_keys = ON")
@@ -92,6 +102,9 @@ export class SqliteMemoryStore extends MemoryStore {
     const version = this.db.prepare("SELECT coalesce(max(version), 0) AS version FROM schema_migrations").get().version
     if (version > SCHEMA_VERSION) throw new Error("SQLite memory schema is newer than this plugin supports")
     if (version < SCHEMA_VERSION) this.db.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION, new Date().toISOString())
+    return this.verifyFts5()
+  }
+  async verifyFts5() {
     const sqliteVersion = this.db.prepare("SELECT sqlite_version() AS version").get().version
     try {
       this.db.exec("CREATE VIRTUAL TABLE temp.shared_memory_fts5_probe USING fts5(value)")
@@ -102,7 +115,7 @@ export class SqliteMemoryStore extends MemoryStore {
     } catch (error) {
       throw new Error("SQLite FTS5 is unavailable in this runtime; install a supported better-sqlite3 build. " + error.message)
     }
-    this.rebuildFtsIndex()
+    if (!this.readonly) this.rebuildFtsIndex()
     return this.healthCheck({ sqliteVersion })
   }
   async close() { if (this.db?.open) this.db.close(); this.db = null }
@@ -141,8 +154,6 @@ export class SqliteMemoryStore extends MemoryStore {
     const existing = this.db.prepare("SELECT record_json FROM records WHERE id = ?").get(payload.id)
     if (existing) {
       const previous = JSON.parse(existing.record_json)
-      const previousParsed = parseRecord(serializeRecord(previous))
-      if (payload.type === "decision" && ["accepted", "superseded", "rejected"].includes(previousParsed.status)) return { changed: false, record: previousParsed, preserved: true }
       payload.created_at = previous.created_at
       payload.updated_at = new Date().toISOString()
     }
@@ -264,7 +275,14 @@ export class SqliteMemoryStore extends MemoryStore {
     const version = sqliteVersion || this.db.prepare("SELECT sqlite_version() AS version").get().version
     const recordCount = this.db.prepare("SELECT count(*) AS count FROM records").get().count
     const ftsCount = this.db.prepare("SELECT count(*) AS count FROM records_fts").get().count
-    this.db.prepare("INSERT INTO records_fts(records_fts, rank) VALUES ('integrity-check', 1)").run()
+    if (!this.readonly) this.db.prepare("INSERT INTO records_fts(records_fts, rank) VALUES ('integrity-check', 1)").run()
     return { ok: recordCount === ftsCount, provider: "sqlite", sqliteVersion: version, recordCount, ftsCount, fts5: true, databasePath: this.databasePath }
+  }
+  async backup(destinationPath) {
+    this.ensureOpen()
+    if (this.readonly) throw new Error("Cannot create a SQLite backup from a read-only store")
+    await fs.mkdir(path.dirname(path.resolve(destinationPath)), { recursive: true })
+    await this.db.backup(path.resolve(destinationPath))
+    return path.resolve(destinationPath)
   }
 }
