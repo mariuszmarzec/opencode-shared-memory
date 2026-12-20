@@ -4,7 +4,7 @@ import path from "node:path"
 import { FilesystemStorage } from "./providers/storage/filesystem-storage.js"
 import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "./providers/storage/sqlite-memory-store.js"
-import { snapshotMemoryStore, migrateMemoryStore } from "./migration/storage-migration.js"
+import { snapshotMemoryStore, migrateMemoryStore, compareSnapshots } from "./migration/storage-migration.js"
 import { renderGlobalIndex, renderProjectIndex } from "./context/index-renderer.js"
 
 const PLUGIN_ID = "opencode-shared-memory"
@@ -90,9 +90,14 @@ async function runSwitch(args, io) {
         })
         targetSnapshot = await snapshotMemoryStore(targetStore)
       }
+      const destinationComparison = targetExists
+        ? compareSnapshots(sourceSnapshot, targetSnapshot)
+        : { ok: false, differences: ["destination does not exist"] }
+      const targetAlreadyMigrated = targetExists && destinationComparison.ok
       const conflicts = []
-      if (targetSnapshot.records.length) conflicts.push("target already contains " + targetSnapshot.records.length + " records")
-      if (targetSnapshot.conflicts.length) conflicts.push("target already contains " + targetSnapshot.conflicts.length + " conflicts")
+      if ((targetSnapshot.records.length || targetSnapshot.conflicts.length) && !targetAlreadyMigrated) {
+        conflicts.push("target already contains data that does not exactly match the source")
+      }
       const plan = {
         source: sourceProvider,
         destination: targetProvider,
@@ -102,6 +107,9 @@ async function runSwitch(args, io) {
         conflicts: sourceSnapshot.conflicts.length,
         existingDestinationRecords: targetSnapshot.records.length,
         existingDestinationConflicts: targetSnapshot.conflicts.length,
+        targetAlreadyMigrated,
+        stagingPath: targetPath + ".staging",
+        stagingExists: await exists(targetPath + ".staging"),
         canApply: conflicts.length === 0,
         conflicts
       }
@@ -113,7 +121,7 @@ async function runSwitch(args, io) {
       await applySwitch({
         config, configPath, registration, sourceProvider, targetProvider,
         storagePath, sourceSqlitePath, targetSqlitePath, targetMarkdownPath,
-        sourceStore, sourceSnapshot, io
+        sourceStore, sourceSnapshot, targetAlreadyMigrated, io
       })
       return 0
     } finally {
@@ -127,7 +135,7 @@ async function applySwitch(input) {
   const {
     config, configPath, registration, sourceProvider, targetProvider,
     storagePath, sourceSqlitePath, targetSqlitePath, targetMarkdownPath,
-    sourceStore, sourceSnapshot, io
+    sourceStore, sourceSnapshot, targetAlreadyMigrated = false, io
   } = input
   const stamp = timestamp()
   const sourceBackup = sourceProvider === "markdown"
@@ -135,9 +143,9 @@ async function applySwitch(input) {
     : await uniquePath(sourceSqlitePath + ".backup-" + stamp)
   const configBackup = await uniquePath(configPath + ".backup-" + stamp)
   const targetPath = targetProvider === "sqlite" ? targetSqlitePath : targetMarkdownPath
-  const stagingPath = await uniquePath(targetPath + ".staging-" + stamp)
+  const stagingPath = targetPath + ".staging"
   let stagingStore = null
-  let activated = false
+  let activated = Boolean(targetAlreadyMigrated)
 
   await fs.copyFile(configPath, configBackup)
   if (sourceProvider === "markdown") {
@@ -147,32 +155,34 @@ async function applySwitch(input) {
   }
 
   try {
-    if (targetProvider === "sqlite") {
-      stagingStore = new SqliteMemoryStore(stagingPath)
-      await stagingStore.initialize()
-    } else {
-      const stagingStorage = new FilesystemStorage(stagingPath)
-      stagingStore = new MarkdownMemoryStore(stagingStorage)
-      await stagingStore.initialize()
-    }
-    const migration = await migrateMemoryStore(sourceStore, stagingStore)
-    if (!migration.verified) throw new Error("Migration did not pass hash verification")
-    if (targetProvider === "markdown") await renderMarkdownIndexes(stagingStore, stagingPath)
-    if (targetProvider === "sqlite") stagingStore.db.pragma("wal_checkpoint(TRUNCATE)")
-    await stagingStore.close()
-    stagingStore = null
-
-    if (targetProvider === "sqlite") {
-      if (await exists(targetSqlitePath)) {
-        const emptyBackup = await uniquePath(targetSqlitePath + ".empty-backup-" + stamp)
-        await fs.rename(targetSqlitePath, emptyBackup)
+    if (!targetAlreadyMigrated) {
+      if (targetProvider === "sqlite") {
+        stagingStore = new SqliteMemoryStore(stagingPath)
+        await stagingStore.initialize()
+      } else {
+        const stagingStorage = new FilesystemStorage(stagingPath)
+        stagingStore = new MarkdownMemoryStore(stagingStorage)
+        await stagingStore.initialize()
       }
-      await fs.rename(stagingPath, targetSqlitePath)
-      activated = true
-    } else {
-      if (await exists(targetMarkdownPath)) throw new Error("Markdown destination appeared during migration; refusing to overwrite it")
-      await fs.rename(stagingPath, targetMarkdownPath)
-      activated = true
+      const migration = await migrateMemoryStore(sourceStore, stagingStore, { resume: true })
+      if (!migration.verified) throw new Error("Migration did not pass hash verification")
+      if (targetProvider === "markdown") await renderMarkdownIndexes(stagingStore, stagingPath)
+      if (targetProvider === "sqlite") stagingStore.db.pragma("wal_checkpoint(TRUNCATE)")
+      await stagingStore.close()
+      stagingStore = null
+
+      if (targetProvider === "sqlite") {
+        if (await exists(targetSqlitePath)) {
+          const emptyBackup = await uniquePath(targetSqlitePath + ".empty-backup-" + stamp)
+          await fs.rename(targetSqlitePath, emptyBackup)
+        }
+        await fs.rename(stagingPath, targetSqlitePath)
+        activated = true
+      } else {
+        if (await exists(targetMarkdownPath)) throw new Error("Markdown destination appeared during migration; refusing to overwrite it")
+        await fs.rename(stagingPath, targetMarkdownPath)
+        activated = true
+      }
     }
 
     const pluginOptions = registration.entry.options ||= {}
@@ -202,7 +212,7 @@ async function applySwitch(input) {
     io.log("Configuration backup: " + configBackup)
     io.log("OpenCode restart/reload is required before new sessions use " + targetProvider + ".")
   } catch (error) {
-    if (!activated) await fs.rm(stagingPath, { recursive: true, force: true })
+    // Preserve staging data after failures so a verified retry can resume safely.
     throw error
   } finally {
     await stagingStore?.close?.()
