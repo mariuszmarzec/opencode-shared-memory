@@ -3,7 +3,7 @@ import { MemoryStore } from "./memory-store.js"
 import { parseRecord, serializeRecord, toRecordPayload, recordRelativePath, parseConflict, serializeConflict } from "../../utils/records.js"
 
 export class MarkdownMemoryStore extends MemoryStore {
-  constructor(storage) { super(); this.storage = storage }
+  constructor(storage) { super(); this.storage = storage; this.provider = "markdown" }
   async initialize() {
     await this.storage.ensure()
     await this.storage.ensureDirectory?.("projects")
@@ -65,7 +65,7 @@ export class MarkdownMemoryStore extends MemoryStore {
     const old = await this.storage.read(file)
     const next = serializeRecord(payload)
     if (old === next) return { changed: false, record: previous || parseRecord(next, file), file }
-    payload.updated_at = new Date().toISOString()
+    if (previous) payload.updated_at = new Date().toISOString()
     const content = serializeRecord(payload)
     await this.storage.write(file, content)
     return { changed: true, record: parseRecord(content, file), file }
