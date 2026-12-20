@@ -20,19 +20,21 @@ export class MemoryService {
     await this.storage.ensure()
     await this.storage.ensureDirectory?.("projects")
     await this.storage.ensureDirectory?.("global")
-    const markerContent = await this.storage.read(".storage-mode.json")
-    if (markerContent) {
-      let marker
-      try { marker = JSON.parse(markerContent) } catch { throw new Error("Shared memory storage mode marker is malformed; refusing to guess the active backend") }
-      if (marker.provider !== this.store.provider) throw new Error("Shared memory backend changed to " + marker.provider + "; restart OpenCode to load the active store")
-    } else {
-      await this.storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider: this.store.provider, updated_at: new Date().toISOString() }, null, 2) + "\n")
-    }
-    await this.store.initialize()
-    await this.searchProvider.initialize?.(this.store)
-    await this.cleanupExpired()
-    await this.rebuildAllProjectIndexes()
-    await this.rebuildGlobalIndex()
+    return this.storage.withLock("storage-writes", async () => {
+      const markerContent = await this.storage.read(".storage-mode.json")
+      if (markerContent) {
+        let marker
+        try { marker = JSON.parse(markerContent) } catch { throw new Error("Shared memory storage mode marker is malformed; refusing to guess the active backend") }
+        if (marker.provider !== this.store.provider) throw new Error("Shared memory backend changed to " + marker.provider + "; restart OpenCode to load the active store")
+      } else {
+        await this.storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider: this.store.provider, updated_at: new Date().toISOString() }, null, 2) + "\n")
+      }
+      await this.store.initialize()
+      await this.searchProvider.initialize?.(this.store)
+      await this.cleanupExpiredUnlocked()
+      await this.rebuildAllProjectIndexes()
+      await this.rebuildGlobalIndex()
+    }, { staleAfterMs: 120000, waitMs: 120000 })
   }
 
   async close() { await this.store.close?.() }
@@ -50,7 +52,7 @@ export class MemoryService {
     return this.storage.withLock("storage-writes", async () => {
       await this.assertActiveStore()
       return callback()
-    })
+    }, { staleAfterMs: 120000, waitMs: 120000 })
   }
 
   async saveExtraction({ project, extraction, createdAt = new Date() }) {
