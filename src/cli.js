@@ -108,6 +108,8 @@ async function runSwitch(args, io) {
       io.log(JSON.stringify({ plan, mode: args.apply ? "apply" : "dry-run" }, null, 2))
       if (!args.apply) return 0
       if (conflicts.length) throw new Error(conflicts.join("; ") + ". Migration stopped without changing the source.")
+      await targetStore?.close?.()
+      targetStore = null
       await applySwitch({
         config, configPath, registration, sourceProvider, targetProvider,
         storagePath, sourceSqlitePath, targetSqlitePath, targetMarkdownPath,
@@ -185,9 +187,9 @@ async function applySwitch(input) {
       pluginOptions.storage.sqlitePath = await uniquePath(sourceSqlitePath + ".next-" + stamp)
     }
 
-    await writeModeMarker(storagePath, targetProvider)
-    if (targetProvider === "markdown") await writeModeMarker(targetMarkdownPath, targetProvider)
     try {
+      await writeModeMarker(storagePath, targetProvider)
+      if (targetProvider === "markdown") await writeModeMarker(targetMarkdownPath, targetProvider)
       await writeJsonFileAtomically(configPath, config)
     } catch (error) {
       await writeModeMarker(storagePath, sourceProvider)
