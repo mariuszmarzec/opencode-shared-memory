@@ -10,12 +10,14 @@ import { createRecord, createConflict } from "../src/utils/records.js"
 
 async function withStore(t, provider) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-contract-"))
-  t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = provider === "sqlite"
     ? new SqliteMemoryStore(path.join(root, "store.sqlite"))
     : new MarkdownMemoryStore(new FilesystemStorage(path.join(root, "markdown")))
   await store.initialize()
-  t.after(() => store.close())
+  t.after(async () => {
+    await store.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
   return store
 }
 
