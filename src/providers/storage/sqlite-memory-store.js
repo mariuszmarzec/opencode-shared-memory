@@ -101,7 +101,11 @@ export class SqliteMemoryStore extends MemoryStore {
     `)
     const version = this.db.prepare("SELECT coalesce(max(version), 0) AS version FROM schema_migrations").get().version
     if (version > SCHEMA_VERSION) throw new Error("SQLite memory schema is newer than this plugin supports")
-    if (version < SCHEMA_VERSION) this.db.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION, new Date().toISOString())
+    if (version < SCHEMA_VERSION) {
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION, new Date().toISOString())
+    }
+    const appliedVersion = this.db.prepare("SELECT coalesce(max(version), 0) AS version FROM schema_migrations").get().version
+    if (appliedVersion < SCHEMA_VERSION) throw new Error("SQLite memory schema migration did not complete")
     return this.verifyFts5()
   }
   async verifyFts5() {
