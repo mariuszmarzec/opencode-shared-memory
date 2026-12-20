@@ -16,7 +16,7 @@ async function withStore(t, provider) {
   await store.initialize()
   t.after(async () => {
     await store.close()
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
   })
   return store
 }
