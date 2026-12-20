@@ -5,82 +5,59 @@
 ```text
 OpenCode V2 plugin
 ├── lifecycle
-│   ├── session.created event -> in-memory session metadata
-│   ├── context hook -> inject bounded indexes and retain recent message context in memory
-│   ├── session.text.ended -> collect assistant text transiently
-│   └── execution terminal event -> enqueue extraction for a bounded recent window
+│   ├── terminal events -> ordered per-session capture queue
+│   ├── context hook -> bounded project/global indexes and request-relevant search hits
+│   └── task tracker -> bounded graceful-shutdown drain
 ├── extraction
-│   ├── MemoryExtractor
-│   ├── prompt/schema parser
-│   ├── accepted-decision evidence guard
+│   ├── conservative MemoryExtractor
+│   └── subject-key proposals (never auto-accepted)
 ├── providers
-│   ├── LLM: MemoryLLMProvider -> OpenCodeLLMProvider
-│   ├── storage: StorageProvider -> FilesystemStorage
-│   └── search: SearchProvider -> MarkdownSearchProvider
-├── context
-│   ├── global INDEX.md
-│   └── project INDEX.md
-└── retention
-    └── remove only records with an elapsed expires_at
+│   ├── LLM: OpenCodeLLMProvider
+│   ├── storage: FilesystemStorage (canonical Markdown + conflict JSON + journals)
+│   └── search: MarkdownSearchProvider (disposable lexical projection)
+└── projections
+    ├── global INDEX.md
+    └── project INDEX.md
 ```
 
-## Deliberate invariants
+## Canonical records and decisions
 
-1. Markdown records are canonical. Generated indexes are disposable projections.
-2. No full transcript is written to shared memory.
-3. Source session IDs are never serialized to the storage layer.
-4. A private session can read shared knowledge but cannot publish its own context.
-5. A private parent propagates private-write status to its child sessions.
-6. `accepted` decisions are never automatically downgraded by a `proposed` extraction.
-7. Temporary record types have `expires_at`; accepted decisions and conventions do not.
-8. The search provider never owns the canonical record data.
-9. LLM/provider errors do not block normal coding sessions; they are logged and capture is skipped.
-10. Tool and reasoning messages are not passed to extraction; only user and assistant text parts are considered.
-11. The project key is stable across independent sessions of the same project; it never depends on per-session identifiers.
+1. Markdown records are canonical; generated indexes and lexical search are disposable projections.
+2. Existing schema-v1 Markdown records remain readable. New decisions may carry `subject_key`, `supersedes`, `superseded_by`, and minimal `approval_evidence`.
+3. Extraction always creates `proposed` decisions. Neither LLM output nor implementation activity can accept or supersede a decision.
+4. Accepted decisions remain unchanged until an explicit `memory.resolve_conflict` action. Superseded records remain readable and do not expire automatically.
+5. Subject keys identify the decision topic, not its value. Missing subject keys are not inferred from similarity and do not produce automatic conflicts.
+6. Project decisions are compared within their project. A project may also surface a global accepted decision as inherited context. Global decisions are not compared against unrelated project-only decisions.
 
-## Provider contracts
+## Conflict lifecycle
 
-### LLN
+Conflict JSON documents are schema version 1 and live under the same storage root as records. They link accepted and proposed decision IDs, subject/scope, classification, concise explanation, timestamps, version, and minimal resolution evidence. They never contain conversation transcripts, source session IDs, credentials, or orchestration data.
 
-`MemoryLLMProvider.generate(prompt, options) -> string`
+Classifications are `conflict` (explicit replacement/negation patterns) and `possible_conflict` (same subject with substantial but uncertain overlap). Additive or clearly distinct proposals remain compatible. Classification is deterministic and advisory; it never resolves the conflict. Duplicate proposal IDs and accepted/proposed ID pairs are stable, so repeated extraction reuses records and conflicts. Dismissed and resolved conflict-pair records suppress repeat alerts.
 
-MVP adapter: `OpenCodeLLMProvider`, using `ctx.experimental.generate.text` with a configured provider/model. It does not create a session or change the source transcript.
+Agents use:
+- `memory.search`: returns matching records plus open conflict metadata for linked hits.
+- `memory.conflicts`: lists conflicts or reads a conflict and both linked records.
+- `memory.resolve_conflict`: requires conflict ID, observed version, explicit action, and evidence. Actions: `kept_existing`, `proposal_approved`, `dismissed_false_positive`.
 
-### Storage
+Context injection only adds warnings attached to retrieved records. The accepted record remains authoritative while a conflict is open. A general “yes” does not call the resolver; a tool invocation must identify the exact conflict and action.
 
-`StorageProvider`: `ensure`, `ensureDirectory`, `read`, `write`, `list`, `remove`.
+## Resolution consistency
 
-MVP adapter: `FilesystemStorage`, atomic writes, path traversal protection, restrictive file mode.
+Filesystem writes are atomic per file, not inherently multi-file atomic. Resolution takes a shared project lock and rechecks the conflict's open status/version before staging an after-image journal in `.transactions/`. It writes the old decision, new decision, and conflict record, then removes the journal. Initialization rolls a prepared journal forward idempotently. Readers can observe an intermediate file set during a process crash before recovery; the journal guarantees roll-forward on next initialization, not instantaneous multi-file isolation. A stale/conflicting resolution must be re-read instead of blindly retried.
 
-### Search
+## Capture guarantees and limitations
 
-`SearchProvider`: `initialize(storage)`, `search`, `index`, `remove`.
+Terminal events for the same session are queued in arrival order; they are not coalesced by a pending map. The fingerprint is marked complete only after extraction returns a successful empty result or canonical storage reports a completed commit. Context, LLM and canonical storage errors propagate to the queued capture task, so the fingerprint remains retryable on a later eligible terminal event. Search/index failures are logged separately and do not reverse a successful Markdown write.
 
-MVP adapter: `MarkdownSearchProvider`, lexical scoring with no database. Future vector adapters can rebuild from canonical Markdown at startup, receive record upserts, and remove expired IDs. Their index is a disposable cache; it must never become the only copy of knowledge. The `EmbeddingProvider` interface is separate and optional.
+Shutdown stops event intake, waits for the event subscription loop to finish, then drains tracked jobs with a bounded timeout. This protects graceful teardown but is not durable across SIGKILL, process crashes, OS restart or power loss. No outbox or second database is introduced; durable recovery is outside this issue and must be coordinated with Issue #2.
 
-## Project identity
+## Search and projections
 
-The project key names the memory directory that holds one project's records (`projects/<project-key>/`):
+The Markdown search provider scans canonical Markdown and includes subject keys in lexical matching. Conflict metadata is joined by the memory service for linked hits; conflict JSON is not independently ranked as a memory record. Project/global indexes include concise references to open conflicts. Search and index failures cannot invalidate committed canonical records.
 
-- Git repositories: the key is derived from the normalized `origin` remote URL, so every checkout of the same repository shares one key.
-- Non-git directories: the key is derived from the directory's absolute path.
+## Git identity and privacy
 
-The key is deliberately independent of OpenCode's per-session project ID. Session-scoped identifiers can differ between sessions of the same directory and would fragment one directory's memory into multiple keys.
+Project keys are derived from normalized Git `origin` remote URLs, including worktrees whose `.git` file points to shared Git metadata. Different normalized origins have different keys. Non-Git directories use absolute directory paths.
 
-## Privacy model
-
-Capture exclusion is intentionally different from read access. `excludeAgents`, directory globs, project keys, and marker files prevent writing. They do not prevent index injection or read-only memory tools. This lets Manul retrieve developer decisions without publishing its own activity into the shared store.
-
-Plugin default: `privacy.excludeAgents` is `["manul"]`, so Manul sessions are read-only publishers-off by default. An operator who wants Manul (or any other agent) to publish shared memory can set `privacy.excludeAgents` and `privacy.excludeDirectoryPatterns` to empty lists in their own plugin options. That is a per-installation configuration choice, not the plugin default.
-
-## Session lifecycle
-
-- `session.created` caches project location, agent, and parent ID in memory only.
-- `session.hook("context")` injects the current index and a small set of lexical matches for the latest user prompt before model dispatch.
-- `session.execution.succeeded`, `session.execution.failed`, and `session.execution.interrupted` are completion signals. Do not use `session.idle` as the sole trigger.
-- At execution start, transient assistant-text buffers reset. `session.text.ended` collects assistant text fragments in memory only. At completion, `ctx.session.context({ sessionID })` provides persisted conversation history. Because some OpenCode builds can omit the just-finished assistant response at the execution-complete boundary, the plugin always merges that snapshot with the latest context-hook messages and full-value `session.text.ended` events, de-duplicating identical messages before applying the 24-message bound. The extractor treats messages before the latest user message as reference-only context and extracts new knowledge solely from the latest user turn and its assistant response. This supports short approvals such as “go ahead” without repeatedly re-saving earlier decisions. The window is never persisted.
-- `ctx.session.get({ sessionID })` hydrates the actual session's agent, parent session and workspace location. `ctx.location` is only the plugin instance's loading location and is not assumed to describe every observed session.
-- The parser downgrades a decision to `proposed` unless a quoted user approval phrase appears in a user message and is tied to that decision by its wording or the immediately preceding assistant proposal.
-- The storage service persists structured records and regenerates indexes.
-
-The use of `ctx.session.context` and event subscriptions must be regression-tested against supported OpenCode V2 versions. If the SDK changes, adapt only the lifecycle/LLM boundary.
+The default Manul privacy behavior remains unchanged: Manul sessions can read but are excluded from publishing by default. Per-installation overrides remain supported. No full transcript or source session identifier is persisted.
