@@ -5,7 +5,7 @@ Add these options to the options object of the global plugin declaration in ~/.c
 \`\`\`jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [
+  "plugins": [
     {
       "package": "/absolute/path/to/opencode-shared-memory",
       "options": {
