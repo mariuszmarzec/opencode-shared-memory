@@ -200,7 +200,9 @@ export class SqliteMemoryStore extends MemoryStore {
   }
   async deleteExpiredRecords(now = new Date()) {
     this.ensureOpen()
-    return this.db.prepare("DELETE FROM records WHERE expires_at IS NOT NULL AND expires_at <= ?").run(now.toISOString()).changes
+    const ids = this.db.prepare("SELECT id FROM records WHERE expires_at IS NOT NULL AND expires_at <= ? ORDER BY id").all(now.toISOString()).map((row) => row.id)
+    if (ids.length) this.db.prepare("DELETE FROM records WHERE expires_at IS NOT NULL AND expires_at <= ?").run(now.toISOString())
+    return ids
   }
   async getConflict(id) {
     this.ensureOpen()
