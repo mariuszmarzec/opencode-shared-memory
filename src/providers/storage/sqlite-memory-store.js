@@ -207,13 +207,17 @@ export class SqliteMemoryStore extends MemoryStore {
     const row = this.db.prepare("SELECT payload_json FROM conflicts WHERE id = ?").get(id)
     return row ? parseConflict(row.payload_json) : null
   }
-  async listConflicts({ projectKey = null, status = "open" } = {}) {
+  async listConflicts({ projectKey = null, status = "open", strict = false } = {}) {
     this.ensureOpen()
     const where = [], params = []
     if (projectKey) { where.push("(project_key = ? OR project_key = 'global')"); params.push(projectKey) }
     if (status) { where.push("status = ?"); params.push(status) }
     const sql = "SELECT payload_json FROM conflicts" + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY created_at, id"
-    return this.db.prepare(sql).all(...params).map((row) => parseConflict(row.payload_json)).filter(Boolean)
+    return this.db.prepare(sql).all(...params).map((row) => {
+      const conflict = parseConflict(row.payload_json)
+      if (!conflict && strict) throw new Error("Malformed decision conflict payload in SQLite")
+      return conflict
+    }).filter(Boolean)
   }
   upsertConflictSync(conflict) {
     const value = typeof conflict === "string" ? parseConflict(conflict) : parseConflict(conflict)
@@ -280,7 +284,6 @@ export class SqliteMemoryStore extends MemoryStore {
   }
   async backup(destinationPath) {
     this.ensureOpen()
-    if (this.readonly) throw new Error("Cannot create a SQLite backup from a read-only store")
     await fs.mkdir(path.dirname(path.resolve(destinationPath)), { recursive: true })
     await this.db.backup(path.resolve(destinationPath))
     return path.resolve(destinationPath)
