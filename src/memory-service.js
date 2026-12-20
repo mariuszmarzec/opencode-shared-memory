@@ -102,7 +102,15 @@ export class MemoryService {
     })))
   }
 
-  async upsertRecord(record) { await this.assertActiveStore(); return this.store.upsertRecord(record) }
+  async upsertRecord(record) {
+    await this.assertActiveStore()
+    const payload = toRecordPayload(record)
+    const previous = await this.store.getRecord(payload.id, { includeExpired: true })
+    if (previous && payload.type === "decision" && ["accepted", "superseded", "rejected"].includes(previous.status)) {
+      return { changed: false, record: previous, preserved: true, file: previous.path }
+    }
+    return this.store.upsertRecord(payload)
+  }
 
   async listRecords(key) {
     await this.assertActiveStore()
