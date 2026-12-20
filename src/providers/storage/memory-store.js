@@ -18,5 +18,19 @@ export class MemoryStore {
   async listConflicts(_filters = {}) { throw new Error("MemoryStore.listConflicts() not implemented") }
   async upsertConflict(_conflict) { throw new Error("MemoryStore.upsertConflict() not implemented") }
   async applyChanges(_changes) { throw new Error("MemoryStore.applyChanges() not implemented") }
+  async transaction(callback) {
+    if (typeof callback !== "function") throw new TypeError("transaction callback is required")
+    const changes = { upsertRecords: [], deleteRecordIds: [], upsertConflicts: [] }
+    const tx = {
+      insertRecord: (record) => { changes.upsertRecords.push(record); return record },
+      updateRecord: (record) => { changes.upsertRecords.push(record); return record },
+      upsertRecord: (record) => { changes.upsertRecords.push(record); return record },
+      deleteRecord: (id) => { changes.deleteRecordIds.push(id); return id },
+      upsertConflict: (conflict) => { changes.upsertConflicts.push(conflict); return conflict }
+    }
+    const result = await callback(tx)
+    await this.applyChanges(changes)
+    return result
+  }
   async healthCheck() { throw new Error("MemoryStore.healthCheck() not implemented") }
 }
