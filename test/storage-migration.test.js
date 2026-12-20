@@ -6,7 +6,7 @@ import path from "node:path"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
-import { createRecord, createConflict, recordRelativePath, serializeRecord, hashRecord } from "../src/utils/records.js"
+import { createRecord, createConflict, recordRelativePath, serializeRecord } from "../src/utils/records.js"
 import { snapshotMemoryStore, migrateMemoryStore } from "../src/migration/storage-migration.js"
 
 async function tempDir(t, prefix) {
@@ -31,6 +31,14 @@ test("Markdown -> SQLite -> Markdown -> SQLite preserves canonical fields and co
       metadata: { origin: "synthetic-fixture", nested: { retained: true, version: 3 } },
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       updatedAt: new Date("2026-12-20T10:00:00.000Z")
+    }),
+    createRecord({
+      id: "decision-proposed-2", type: "decision", project: "Project A", projectKey: "project-a",
+      scope: "project", title: "Proposed storage change", status: "proposed", visibility: "shared",
+      body: "Propose a new SQLite backend after validation.", tags: ["database"],
+      subjectKey: "storage-backend", supersedes: null,
+      createdAt: new Date("2026-01-15T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-16T00:00:00.000Z")
     }),
     createRecord({
       id: "private-fixture-record", type: "discovery", project: "Project A", projectKey: "project-a",
@@ -66,7 +74,7 @@ test("Markdown -> SQLite -> Markdown -> SQLite preserves canonical fields and co
   await sqlite.initialize()
   const dryRun = await migrateMemoryStore(markdown, sqlite, { dryRun: true })
   assert.equal(dryRun.applied, false)
-  assert.equal(dryRun.plan.sourceRecords, 3)
+  assert.equal(dryRun.plan.sourceRecords, 4)
   assert.equal((await sqlite.healthCheck()).recordCount, 0)
   const firstMigration = await migrateMemoryStore(markdown, sqlite)
   assert.equal(firstMigration.verified, true)
@@ -92,7 +100,7 @@ test("Markdown -> SQLite -> Markdown -> SQLite preserves canonical fields and co
   await exported.initialize()
   const reverse = await migrateMemoryStore(sqlite, exported)
   assert.equal(reverse.verified, true)
-  assert.equal(reverse.plan.sourceRecords, 3)
+  assert.equal(reverse.plan.sourceRecords, 4)
   assert.equal(await exported.getRecord("private-fixture-record", { includeExpired: true }), null)
   const updated = await exported.getRecord("decision-stable-storage", { includeExpired: true })
   assert.equal(updated.title, "Stable storage updated")
