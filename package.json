@@ -8,8 +8,9 @@
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node --test",
-    "test:coverage": "node --test --experimental-test-coverage"
+    "test": "npm run check && node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "check": "find src test -name '*.js' -print0 | xargs -0 -n1 node --check"
   },
   "engines": {
     "node": ">=20"
