@@ -44,7 +44,7 @@ test("saveExtraction assigns independent expiries and keeps durable records perm
     sessionSummariesDays: 7, discoveriesDays: 30,
     unresolvedDays: 14, proposedDecisionsDays: 90
   })
-  const createdAt = new Date("2026-12-01T00:00:00Z")
+  const createdAt = new Date("2026-12-20T00:00:00Z")
   const result = await service.saveExtraction({
     project, createdAt,
     extraction: {
@@ -65,15 +65,15 @@ test("saveExtraction assigns independent expiries and keeps durable records perm
   assert.equal(accepted.expiresAt, null)
 
   const proposed = await readByTitle(service, "Proposed rule")
-  assert.equal(proposed.expiresAt.toISOString(), "2027-03-01T00:00:00.000Z")
+  assert.equal(proposed.expiresAt.toISOString(), "2027-03-20T00:00:00.000Z")
   const discovery = await readByTitle(service, "Cache observation")
-  assert.equal(discovery.expiresAt.toISOString(), "2026-12-31T00:00:00.000Z")
+  assert.equal(discovery.expiresAt.toISOString(), "2027-01-19T00:00:00.000Z")
   const unresolved = await readByTitle(service, "Open question")
-  assert.equal(unresolved.expiresAt.toISOString(), "2026-12-15T00:00:00.000Z")
+  assert.equal(unresolved.expiresAt.toISOString(), "2027-01-03T00:00:00.000Z")
   const constraint = await readByTitle(service, "Compatibility")
   assert.equal(constraint.expiresAt, null)
   const summary = (await listRecords(service)).find((record) => record.type === "session_summary")
-  assert.equal(summary.expiresAt.toISOString(), "2026-12-08T00:00:00.000Z")
+  assert.equal(summary.expiresAt.toISOString(), "2026-12-27T00:00:00.000Z")
 })
 
 test("shorter retention retroactively expires existing records on startup", async (t) => {
@@ -98,7 +98,7 @@ test("shorter retention retroactively expires existing records on startup", asyn
 test("never expiry setting clears a previously persisted expires_at value", async (t) => {
   const first = await createService(t, { discoveriesDays: 5 })
   await first.service.saveExtraction({
-    project, createdAt: new Date("2026-12-01T00:00:00Z"),
+    project, createdAt: new Date("2026-12-20T00:00:00Z"),
     extraction: { discoveries: [{ title: "Retained discovery", detail: "Expiry can be disabled." }] }
   })
 
