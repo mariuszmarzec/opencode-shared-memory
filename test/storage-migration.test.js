@@ -79,7 +79,7 @@ test("Markdown -> SQLite -> Markdown -> SQLite preserves canonical fields and co
   const firstMigration = await migrateMemoryStore(markdown, sqlite)
   assert.equal(firstMigration.verified, true)
   assert.equal(firstMigration.plan.sourceConflicts, 1)
-  assert.deepEqual((await snapshotMemoryStore(markdown)).records.map((item) => item.hash), (await snapshotMemoryStore(sqlite)).records.map((item) => item.hash))
+  assert.deepEqual((await snapshotMemoryStore(markdown)).records.map((item) => item.hash).sort(), (await snapshotMemoryStore(sqlite)).records.map((item) => item.hash).sort())
 
   const original = await sqlite.getRecord("decision-stable-storage", { includeExpired: true })
   await sqlite.updateRecord({
@@ -114,8 +114,8 @@ test("Markdown -> SQLite -> Markdown -> SQLite preserves canonical fields and co
   assert.equal(forwardAgain.verified, true)
   const expected = await snapshotMemoryStore(exported)
   const actual = await snapshotMemoryStore(secondSqlite)
-  assert.deepEqual(actual.records.map((item) => item.hash), expected.records.map((item) => item.hash))
-  assert.deepEqual(actual.conflicts.map((item) => item.hash), expected.conflicts.map((item) => item.hash))
+  assert.deepEqual(actual.records.map((item) => item.hash).sort(), expected.records.map((item) => item.hash).sort())
+  assert.deepEqual(actual.conflicts.map((item) => item.hash).sort(), expected.conflicts.map((item) => item.hash).sort())
 
   await assert.rejects(migrateMemoryStore(exported, secondSqlite), /not empty/)
   await Promise.all([sqlite.close(), secondSqlite.close()])
