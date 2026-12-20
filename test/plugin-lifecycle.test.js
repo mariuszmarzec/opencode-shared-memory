@@ -204,7 +204,7 @@ for (const provider of ["markdown", "sqlite"]) {
     await h.streamState.value.waitConsumed(2)
     await contextStarted
     const failure = await failed
-    assert.match(failure.message, /Memory capture failed/)
+    assert.match(failure.message, /synthetic session-context rejection/)
     assert.equal(calls, 1)
     const finished = h.nextCapture()
     h.push("session.execution.succeeded", { sessionID: "retry-session" })
