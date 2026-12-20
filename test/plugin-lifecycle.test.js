@@ -55,7 +55,7 @@ async function host(t, provider, overrides = {}) {
       log: async ({ body }) => {
         logs.push(body)
         if (body.message === "Memory capture finished") captureWaiters.shift()?.(body)
-        if (body.message === "Memory capture failed; next eligible terminal event may retry") failureWaiters.shift()?.(body)
+        if (body.level === "error") failureWaiters.shift()?.(body)
       }
     },
     session: {
@@ -185,12 +185,13 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.equal(h.streamState.value.isClosed, true)
   })
 
-  test("plugin retries session context failures without losing a capture (" + provider + ")", async (t) => {
-    let calls = 0
+  test("plugin retries session context failures without losing a capture (" + provider + ")", { timeout: 10000 }, async (t) => {
+    let calls = 0, markContextStarted
+    const contextStarted = new Promise((resolve) => { markContextStarted = resolve })
     const h = await host(t, provider, {
       contextFactory: async () => {
         calls++
-        if (calls === 1) throw new Error("synthetic session-context rejection")
+        if (calls === 1) { markContextStarted(); throw new Error("synthetic session-context rejection") }
         return [
           { role: "user", text: "Please retain the synthetic lifecycle-token constraint after the first context request fails." },
           { role: "assistant", text: "The retry should write one canonical record, not mark the first failed attempt as complete." }
@@ -200,7 +201,11 @@ for (const provider of ["markdown", "sqlite"]) {
     h.push("session.created", { sessionID: "retry-session" })
     const failed = h.nextFailure()
     h.push("session.execution.succeeded", { sessionID: "retry-session" })
-    await failed
+    await h.streamState.value.waitConsumed(2)
+    await contextStarted
+    const failure = await failed
+    assert.match(failure.message, /Memory capture failed/)
+    assert.equal(calls, 1)
     const finished = h.nextCapture()
     h.push("session.execution.succeeded", { sessionID: "retry-session" })
     await finished
