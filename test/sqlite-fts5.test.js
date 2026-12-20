@@ -22,7 +22,7 @@ test("FTS5 searches title and body with BM25 ranking and project/global scope fi
     createRecord({ id: "accepted-auth", type: "decision", project: "A", projectKey: "project-a", title: "Authentication token persistence", status: "accepted", body: "Store the authentication token in SQLite with durable session identity." }),
     createRecord({ id: "proposal-auth", type: "decision", project: "A", projectKey: "project-a", title: "Redis authentication cache", status: "proposed", body: "Use Redis to cache authentication sessions and reduce database reads." }),
     createRecord({ id: "other-project-auth", type: "discovery", project: "B", projectKey: "project-b", title: "Authentication cache", status: "observed", body: "A separate project uses an authentication cache." }),
-    createRecord({ id: "global-auth", type: "constraint", project: "global", projectKey: "global", title: "Shared authentication rule", status: "observed", body: "Authentication tokens must not be logged." }),
+    createRecord({ id: "global-auth", type: "constraint", project: "global", projectKey: "global", title: "Shared authentication rule", status: "observed", body: "Authentication token must not be logged." }),
     createRecord({ id: "private-auth", type: "discovery", project: "A", projectKey: "project-a", title: "Private authentication note", status: "observed", visibility: "private", body: "Private authentication token phrase." }),
     createRecord({ id: "expired-auth", type: "discovery", project: "A", projectKey: "project-a", title: "Expired authentication note", status: "observed", body: "Expired authentication session token phrase.", expiresAt: new Date("2020-01-01T00:00:00Z") })
   ]
