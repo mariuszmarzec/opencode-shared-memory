@@ -63,6 +63,17 @@ export function expandHome(input) {
 export function resolveOptions(input = {}) {
   const options = merge(DEFAULTS, input)
   options.storagePath = path.resolve(expandHome(options.storagePath))
+  const storageProvider = options.storage?.provider || "filesystem"
+  options.storage.provider = storageProvider === "filesystem" ? "markdown" : storageProvider
+  if (!["markdown", "sqlite"].includes(options.storage.provider)) throw new TypeError("storage.provider must be markdown or sqlite")
+  if (options.storage.provider === "sqlite") {
+    options.storage.sqlitePath = path.resolve(expandHome(options.storage.sqlitePath || path.join(options.storagePath, "shared-memory.sqlite")))
+    if (options.search.provider === "files" || options.search.provider === "markdown") options.search.provider = "fts5"
+    if (options.search.provider !== "fts5") throw new TypeError("SQLite storage requires search.provider = fts5")
+  } else {
+    if (options.search.provider === "files") options.search.provider = "markdown"
+    if (options.search.provider === "fts5") throw new TypeError("search.provider = fts5 requires storage.provider = sqlite")
+  }
   options.search.maxResults = clamp(options.search.maxResults, 1, 50, 8)
   options.search.maxScanFiles = clamp(options.search.maxScanFiles, 100, 50000, 5000)
   options.llm.maxInputChars = clamp(options.llm.maxInputChars, 2500, 50000, 14000)
