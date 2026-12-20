@@ -51,7 +51,11 @@ async function fixture(t) {
 
 function ioCapture() {
   const logs = [], errors = []
-  return { logs, errors, io: { log: (value) => logs.push(String(value)), error: (value) => errors.push(String(value)) } }
+  return { logs, errors, io: {
+    logs, errors,
+    log: (value) => logs.push(String(value)),
+    error: (value) => errors.push(String(value))
+  } }
 }
 async function invoke(args, io) {
   const result = await runCli(args, io)
