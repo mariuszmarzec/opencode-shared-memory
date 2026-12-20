@@ -1,35 +1,25 @@
-/**
- * Tracks asynchronous work started from event callbacks. OpenCode may tear down
- * a short-lived server process immediately after session.execution.succeeded;
- * draining this tracker from the plugin cleanup hook gives pending captures a
- * chance to finish before the plugin is unloaded.
- */
+/** Tracks asynchronous work and drains it within a bounded shutdown budget. */
 export function createTaskTracker() {
   const pending = new Set()
-
   function track(input) {
     const task = Promise.resolve(input)
     pending.add(task)
-    // Attach both handlers immediately so a task rejection is observed even if
-    // its original caller only drains the tracker during shutdown.
-    task.then(
-      () => pending.delete(task),
-      () => pending.delete(task)
-    )
+    task.then(() => pending.delete(task), () => pending.delete(task))
     return task
   }
-
-  async function drain() {
+  async function drain({ timeoutMs = 12000 } = {}) {
+    const deadline = Date.now() + timeoutMs
     while (pending.size > 0) {
-      await Promise.allSettled([...pending])
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return { drained: false, pending: pending.size }
+      let timer
+      const settled = Promise.allSettled([...pending])
+      const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve(false), remaining) })
+      const completed = await Promise.race([settled.then(() => true), timedOut])
+      clearTimeout(timer)
+      if (!completed) return { drained: false, pending: pending.size }
     }
+    return { drained: true, pending: 0 }
   }
-
-  return {
-    track,
-    drain,
-    get pendingCount() {
-      return pending.size
-    }
-  }
+  return { track, drain, get pendingCount() { return pending.size } }
 }
