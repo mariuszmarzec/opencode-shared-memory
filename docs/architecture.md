@@ -2,7 +2,18 @@
 
 ## Storage and records
 
-Markdown files are the canonical record store. Existing schema-v1 records remain readable. New decisions may have optional normalized `subject_key`, `supersedes`, `superseded_by`, and minimal `approval_evidence` metadata. Decision records and conflict JSON documents share the configured storage root. No SQLite/database migration is part of this issue.
+The semantic `MemoryStore` contract separates logical records and conflict state from their physical backend. `MemoryService`, extraction, retention and context rendering use record operations; they do not model SQL as a virtual filesystem.
+
+Two implementations are supported:
+
+- `MarkdownMemoryStore` preserves the established directory layout, record format and legacy schema-v1 parsing. Markdown remains a first-class canonical backend and the portable interchange/backup format.
+- `SqliteMemoryStore` stores canonical records and conflict payloads in SQLite tables with a versioned schema. It uses WAL mode, a busy timeout, full synchronous commits, prepared statements and SQLite transactions. Multiple OpenCode processes may share the same database.
+
+The configured `storage.provider` selects exactly one canonical writable backend. Legacy `filesystem` maps to Markdown. SQLite mode is paired with `search.provider: "fts5"`; Markdown mode retains lexical Markdown search. Generated project/global index files are projections, not canonical records.
+
+SQLite FTS5 indexes title, body, tags and subject key. Insert/update/delete triggers maintain the external-content FTS index in the same transaction as the canonical record write. The index is rebuildable and checked during store initialization. Search uses BM25 with deterministic tie-breaks and respects project/global scope, shared visibility and expiry. It is lexical retrieval, not semantic/vector search.
+
+Record interchange uses versioned frontmatter metadata. Canonical serialization and hashes are backend-independent, including IDs, scope, project key, status, timestamps, visibility, tags, extensible metadata and decision relations. `INDEX.md` is never imported as a record; it is regenerated from canonical records.
 
 ## Decision conflict lifecycle
 
@@ -33,3 +44,16 @@ Git projects use normalized `origin` remote URLs for project keys, including Git
 ## Privacy
 
 The plugin default remains read-only publishing for Manul: it can read but does not publish by default. Per-installation privacy overrides remain supported. Transcripts, session IDs, API keys and private orchestration data are not stored in shared memory.
+
+
+## Provider switching and migration
+
+The `opencode-shared-memory storage` CLI reports active mode and health, previews a switch, and applies explicit Markdown/SQLite migration. Switching is guarded by a shared storage-write lock used by plugin operations. The plugin also checks a mode marker so a process left running across a provider switch refuses stale-store reads/writes; the user must restart/reload OpenCode.
+
+The switch flow backs up the source store and config, migrates into a deterministic staging target, verifies record and conflict hashes, rebuilds derived indexes, activates the target and updates only the Shared Memory plugin's storage/search options. Existing non-empty divergent targets are refused; partial identical staging targets can be resumed. Source stores and timestamped backups are retained. Rollback is a fresh migration in the opposite direction, not restoration of a stale pre-switch copy. See [storage migration](storage-migration.md).
+
+## SQLite driver decision
+
+The package retains Node `>=20` and pins `better-sqlite3@12.9.0` exactly. Node's built-in `node:sqlite` is unavailable on Node 20; the newer `better-sqlite3` major line has a higher runtime floor. The pinned release is used to preserve the existing Node 20/22 matrix. Because it is a native binding, CI installs dependencies with scripts disabled, then explicitly rebuilds only `better-sqlite3` and verifies the FTS5 extension on Ubuntu, macOS and Windows. Adapter initialization executes a real temporary FTS5 virtual-table create/insert/query probe and fails with an actionable diagnostic if it is unavailable.
+
+References: [Node.js SQLite API](https://nodejs.org/api/sqlite.html), [better-sqlite3 releases](https://github.com/WiseLibs/better-sqlite3/releases), [SQLite FTS5](https://www.sqlite.org/fts5.html), [SQLite transactions](https://www.sqlite.org/lang_transaction.html).
