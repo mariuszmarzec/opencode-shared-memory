@@ -28,6 +28,7 @@ export class MemoryService {
   }
 
   async close() { await this.store.close?.() }
+  async recoverTransactions() { await this.store.recoverTransactions?.() }
 
   async saveExtraction({ project, extraction, createdAt = new Date() }) {
     if (!project?.key) throw new Error("Project identity is required to save memory")
