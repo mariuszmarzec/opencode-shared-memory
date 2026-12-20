@@ -39,7 +39,7 @@ export function serializeRecord(record) {
 }
 
 export function parseRecord(content, filePath = "") {
-  const match = String(content || "").match(/^---\\s*\\n([\\s\\S]*?)\\n---\\s*\\n([\\s\\S]*)$/)
+  const match = String(content || "").match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/)
   if (!match) return null
   const metadata = {}
   for (const line of match[1].split("\n")) {
@@ -47,7 +47,7 @@ export function parseRecord(content, filePath = "") {
     if (colon < 1) continue
     metadata[line.slice(0, colon).trim()] = parseScalar(line.slice(colon + 1).trim())
   }
-  const body = match[2].replace(/^# .+\\n?/, "").trim()
+  const body = match[2].replace(/^# .+\n?/, "").trim()
   if (!metadata.id) return null
   const createdAt = metadata.created_at ? new Date(metadata.created_at) : null
   const expiresAt = metadata.expires_at && metadata.expires_at !== "null" ? new Date(metadata.expires_at) : null
@@ -72,7 +72,7 @@ function parseScalar(value) {
   if (value.startsWith("[") || value.startsWith("{") || value.startsWith('"')) {
     try { return JSON.parse(value) } catch { /* keep plain text */ }
   }
-  if (/^\\d+$/.test(value)) return Number(value)
+  if (/^\d+$/.test(value)) return Number(value)
   return value
 }
 
