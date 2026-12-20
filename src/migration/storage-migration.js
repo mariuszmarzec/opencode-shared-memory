@@ -47,25 +47,41 @@ export function compareSnapshots(source, destination) {
   return { ok: differences.length === 0, differences }
 }
 
-export async function migrateMemoryStore(sourceStore, targetStore, { dryRun = false } = {}) {
+export async function migrateMemoryStore(sourceStore, targetStore, { dryRun = false, resume = false } = {}) {
   const source = await snapshotMemoryStore(sourceStore)
   const destinationBefore = await snapshotMemoryStore(targetStore)
-  if (destinationBefore.records.length || destinationBefore.conflicts.length) {
+  const sourceRecords = new Map(source.records.map((item) => [item.record.id, item]))
+  const sourceConflicts = new Map(source.conflicts.map((item) => [item.conflict.id, item]))
+  const destinationCompatibility = compareCompatibleSubset(sourceRecords, sourceConflicts, destinationBefore)
+  const hasTargetData = destinationBefore.records.length > 0 || destinationBefore.conflicts.length > 0
+  if (hasTargetData && !resume) {
     throw new Error("Migration target is not empty (" + destinationBefore.records.length + " records, " + destinationBefore.conflicts.length + " conflicts); refusing to overwrite or merge")
   }
+  if (hasTargetData && !destinationCompatibility.ok) {
+    throw new Error("Migration target contains divergent data: " + destinationCompatibility.differences.slice(0, 20).join("; "))
+  }
+  const existingRecordIds = new Set(destinationBefore.records.map((item) => item.record.id))
+  const existingConflictIds = new Set(destinationBefore.conflicts.map((item) => item.conflict.id))
+  const missingRecords = source.records.filter((item) => !existingRecordIds.has(item.record.id))
+  const missingConflicts = source.conflicts.filter((item) => !existingConflictIds.has(item.conflict.id))
   const plan = {
     sourceRecords: source.records.length,
     sourceConflicts: source.conflicts.length,
     targetRecords: destinationBefore.records.length,
     targetConflicts: destinationBefore.conflicts.length,
+    pendingRecords: missingRecords.length,
+    pendingConflicts: missingConflicts.length,
+    resumed: Boolean(resume && hasTargetData),
     recordIds: source.records.map((item) => item.record.id),
     conflictIds: source.conflicts.map((item) => item.conflict.id)
   }
   if (dryRun) return { applied: false, verified: null, plan }
-  await targetStore.applyChanges({
-    upsertRecords: source.records.map((item) => toRecordPayload(item.record)),
-    upsertConflicts: source.conflicts.map((item) => item.conflict)
-  })
+  if (missingRecords.length || missingConflicts.length) {
+    await targetStore.applyChanges({
+      upsertRecords: missingRecords.map((item) => toRecordPayload(item.record)),
+      upsertConflicts: missingConflicts.map((item) => item.conflict)
+    })
+  }
   if (typeof targetStore.rebuildFtsIndex === "function") targetStore.rebuildFtsIndex()
   const destination = await snapshotMemoryStore(targetStore)
   const verification = compareSnapshots(source, destination)
@@ -75,7 +91,22 @@ export async function migrateMemoryStore(sourceStore, targetStore, { dryRun = fa
   }
   const health = await targetStore.healthCheck()
   if (!health.ok) throw new Error("Migration target health check failed")
-  return { applied: true, verified: true, plan, health }
+  return { applied: Boolean(missingRecords.length || missingConflicts.length), verified: true, alreadyApplied: !missingRecords.length && !missingConflicts.length, plan, health }
+}
+
+function compareCompatibleSubset(sourceRecords, sourceConflicts, destination) {
+  const differences = []
+  for (const item of destination.records) {
+    const expected = sourceRecords.get(item.record.id)
+    if (!expected) differences.push("unexpected target record " + item.record.id)
+    else if (expected.hash !== item.hash) differences.push("divergent target record " + item.record.id)
+  }
+  for (const item of destination.conflicts) {
+    const expected = sourceConflicts.get(item.conflict.id)
+    if (!expected) differences.push("unexpected target conflict " + item.conflict.id)
+    else if (expected.hash !== item.hash) differences.push("divergent target conflict " + item.conflict.id)
+  }
+  return { ok: differences.length === 0, differences }
 }
 
 function hashJson(value) {
