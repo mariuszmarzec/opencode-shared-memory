@@ -16,7 +16,6 @@ const project = { key: "synthetic-conflict-project", name: "Synthetic conflict p
 
 async function setup(t, provider) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-conflict-store-"))
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 }))
   const options = resolveOptions({
     storagePath: root,
     storage: { provider },
@@ -31,7 +30,10 @@ async function setup(t, provider) {
     : new MarkdownSearchProvider(storage, options.search)
   const service = new MemoryService({ storage, store, search, options })
   await service.initialize()
-  t.after(() => service.close())
+  t.after(async () => {
+    await service.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
+  })
   return service
 }
 
