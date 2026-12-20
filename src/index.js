@@ -3,8 +3,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveOptions } from "./config/options.js";
 import { FilesystemStorage } from "./providers/storage/filesystem-storage.js";
+import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.js";
+import { SqliteMemoryStore } from "./providers/storage/sqlite-memory-store.js";
 import { OpenCodeLLMProvider } from "./providers/llm/opencode-llm-provider.js";
 import { MarkdownSearchProvider } from "./providers/search/markdown-search.js";
+import { Fts5SearchProvider } from "./providers/search/fts5-search.js";
 import { MemoryService } from "./memory-service.js";
 import { MemoryExtractor } from "./extraction/extract-memory.js";
 import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply } from "./utils/messages.js";
@@ -26,8 +29,13 @@ export default Plugin.define({
       try { Promise.resolve(ctx.app.log({ body: { service: "shared-memory", level, message, ...extra } })).catch(() => {}) } catch {}
     };
     const storage = new FilesystemStorage(options.storagePath);
-    const search = new MarkdownSearchProvider(storage, options.search);
-    const memory = new MemoryService({ storage, search, options, logger: log });
+    const store = options.storage.provider === "sqlite"
+      ? new SqliteMemoryStore(options.storage.sqlitePath)
+      : new MarkdownMemoryStore(storage);
+    const search = options.search.provider === "fts5"
+      ? new Fts5SearchProvider(store)
+      : new MarkdownSearchProvider(storage, options.search);
+    const memory = new MemoryService({ storage, store, search, options, logger: log });
     const extractor = new MemoryExtractor({ llm: new OpenCodeLLMProvider(ctx, options.llm), options, logger: log });
     const tasks = createTaskTracker();
     const sessions = new Map(), saved = new Map(), queues = new Map();
@@ -125,7 +133,7 @@ export default Plugin.define({
       return state;
     };
     await ctx.tool.transform((editor) => {
-      editor.namespace({ name: "memory", description: "Search, read and explicitly resolve shared Markdown project memory." });
+      editor.namespace({ name: "memory", description: "Search, read and explicitly resolve shared project memory." });
       editor.add({
         name: "search",
         description: "Search project decisions and constraints before changing existing behavior.",
@@ -260,13 +268,14 @@ export default Plugin.define({
         if (!controller.signal.aborted) log("error", "Event subscription stopped", { message: error.message });
       }
     })();
-    log("info", "Shared memory plugin loaded", { storagePath: options.storagePath, search: options.search.provider, llmConfigured: Boolean(options.llm.providerID && options.llm.modelID) });
+    log("info", "Shared memory plugin loaded", { storage: options.storage.provider, storagePath: options.storage.provider === "sqlite" ? options.storage.sqlitePath : options.storagePath, search: options.search.provider, llmConfigured: Boolean(options.llm.providerID && options.llm.modelID) });
     return async () => {
       controller.abort();
       await eventTask.catch(() => {});
       const drained = await tasks.drain({ timeoutMs: 12000 });
       if (!drained.drained) log("warn", "Capture shutdown drain timed out", drained);
       sessions.clear(); saved.clear(); queues.clear();
+      await memory.close();
     };
   }
 });
