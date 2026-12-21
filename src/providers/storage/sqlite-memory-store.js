@@ -29,9 +29,9 @@ export class SqliteMemoryStore extends MemoryStore {
     this.db = new Database(this.databasePath, { timeout: this.busyTimeout })
     this.db.pragma("foreign_keys = ON")
     this.db.pragma("busy_timeout = " + this.busyTimeout)
-    this.db.pragma("journal_mode = WAL")
+    await this.withBusyRetry(() => this.db.pragma("journal_mode = WAL"))
     this.db.pragma("synchronous = FULL")
-    this.db.exec(`
+    await this.withBusyRetry(() => this.db.exec(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version INTEGER PRIMARY KEY,
         applied_at TEXT NOT NULL
@@ -78,8 +78,8 @@ export class SqliteMemoryStore extends MemoryStore {
       CREATE INDEX IF NOT EXISTS conflicts_project_status_idx ON conflicts(project_key, status);
       CREATE INDEX IF NOT EXISTS conflicts_accepted_idx ON conflicts(accepted_decision_id);
       CREATE INDEX IF NOT EXISTS conflicts_proposed_idx ON conflicts(proposed_decision_id);
-    `)
-    this.db.exec(`
+    `))
+    await this.withBusyRetry(() => this.db.exec(`
       CREATE VIRTUAL TABLE IF NOT EXISTS records_fts USING fts5(
         title, body, tags_text, subject_key,
         content='records', content_rowid='rowid'
@@ -98,15 +98,31 @@ export class SqliteMemoryStore extends MemoryStore {
         INSERT INTO records_fts(rowid, title, body, tags_text, subject_key)
         VALUES (new.rowid, new.title, new.body, new.tags_text, coalesce(new.subject_key, ''));
       END;
-    `)
+    `))
     const version = this.db.prepare("SELECT coalesce(max(version), 0) AS version FROM schema_migrations").get().version
     if (version > SCHEMA_VERSION) throw new Error("SQLite memory schema is newer than this plugin supports")
     if (version < SCHEMA_VERSION) {
-      this.db.prepare("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION, new Date().toISOString())
+      await this.withBusyRetry(() => this.db.prepare("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(SCHEMA_VERSION, new Date().toISOString()))
     }
     const appliedVersion = this.db.prepare("SELECT coalesce(max(version), 0) AS version FROM schema_migrations").get().version
     if (appliedVersion < SCHEMA_VERSION) throw new Error("SQLite memory schema migration did not complete")
     return this.verifyFts5()
+  }
+  async withBusyRetry(operation) {
+    const deadline = Date.now() + this.busyTimeout
+    let delay = 10
+    while (true) {
+      try { return operation() }
+      catch (error) {
+        if (!["SQLITE_BUSY", "SQLITE_LOCKED"].includes(error?.code)) throw error
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) {
+          throw new Error("SQLite remained busy while initializing the memory store after " + this.busyTimeout + "ms. Close competing OpenCode processes or increase storage.busyTimeout. " + error.message, { cause: error })
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)))
+        delay = Math.min(delay * 2, 100)
+      }
+    }
   }
   async verifyFts5() {
     const sqliteVersion = this.db.prepare("SELECT sqlite_version() AS version").get().version
