@@ -67,7 +67,7 @@ The `opencode-shared-memory storage` CLI provides status, dry-run, apply and rol
 
 Apply acquires the shared storage-write lock used by plugin writers, snapshots the source/config, migrates to a staging target, verifies IDs/counts/hashes/health, rebuilds projections, atomically activates the target and updates only this plugin's provider/path settings. Existing divergent targets are never overwritten. Identical partial staging data can be resumed safely.
 
-A storage-mode marker prevents a process that remains open across activation from continuing to use the previous canonical backend. Restart/reload is still required for new sessions. The prior store and backups remain available. Rollback is a fresh migration in the opposite direction so writes made after switching are not discarded.
+A storage-mode marker records both the provider and canonical store path. A process that remains open across activation refuses operations if either value differs, including when a later SQLite activation uses a different database file. Legacy provider-only markers are upgraded on initialization. Restart/reload is still required for new sessions. The prior store and backups remain available. Rollback is a fresh migration in the opposite direction so writes made after switching are not discarded.
 
 No implicit dual-write is implemented. Exactly one provider is canonical and writable.
 
