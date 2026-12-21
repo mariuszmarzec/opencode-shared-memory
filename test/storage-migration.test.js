@@ -136,6 +136,41 @@ test("malformed Markdown and duplicate record IDs fail closed during migration i
   await assert.rejects(snapshotMemoryStore(markdown), /Duplicate memory record ID/)
 })
 
+test("migration resumes an identical partial target, is idempotent and rejects later divergence", async (t) => {
+  const root = await tempDir(t, "shared-memory-resume-")
+  const source = new MarkdownMemoryStore(new FilesystemStorage(path.join(root, "source")))
+  const target = new SqliteMemoryStore(path.join(root, "target.sqlite"))
+  await source.initialize()
+  await target.initialize()
+  t.after(async () => Promise.all([source.close(), target.close()]))
+
+  const records = ["one", "two", "three"].map((suffix) => createRecord({
+    id: "resume-" + suffix, type: "constraint", project: "Resume project",
+    projectKey: "resume-project", title: "Resumable record " + suffix,
+    body: "A distinct record for verifying idempotent migration recovery.",
+    metadata: { sequence: suffix }
+  }))
+  for (const record of records) await source.insertRecord(record)
+  await target.insertRecord(records[0])
+
+  const resumed = await migrateMemoryStore(source, target, { resume: true })
+  assert.equal(resumed.verified, true)
+  assert.equal(resumed.plan.resumed, true)
+  assert.equal(resumed.plan.pendingRecords, 2)
+  assert.equal((await target.listRecords({ includeExpired: true, visibility: null })).length, 3)
+
+  const repeated = await migrateMemoryStore(source, target, { resume: true })
+  assert.equal(repeated.verified, true)
+  assert.equal(repeated.applied, false)
+  assert.equal(repeated.alreadyApplied, true)
+  assert.equal(repeated.plan.pendingRecords, 0)
+
+  const divergent = await target.getRecord(records[1].id, { includeExpired: true })
+  await target.updateRecord({ ...divergent, title: "Unexpected divergent title" })
+  await assert.rejects(migrateMemoryStore(source, target, { resume: true }), /divergent target record resume-two/)
+  assert.equal((await source.getRecord(records[1].id, { includeExpired: true })).title, records[1].title)
+})
+
 test("migration detects a non-empty target without mutating either store", async (t) => {
   const root = await tempDir(t, "shared-memory-divergent-")
   const source = new MarkdownMemoryStore(new FilesystemStorage(path.join(root, "source")))
