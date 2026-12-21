@@ -86,3 +86,49 @@ test("global accepted decision is not leaked into a different project scope", as
   await service.detectAndPersistConflicts(other.key)
   assert.equal((await service.listConflicts(other.key)).length, 0)
 })
+
+
+test("atomic rename failure preserves canonical memory, removes temp files and remains retryable", async (t) => {
+  const { service, storage } = await setup(t)
+  await service.saveExtraction({
+    project,
+    extraction: { discoveries: [{ title: "Existing canonical record", detail: "This must survive a failed rename." }] }
+  })
+  const before = (await service.listRecords(project.key)).find((record) => record.title === "Existing canonical record")
+  const originalRename = fs.rename
+  let failOnce = true
+  fs.rename = async (source, target) => {
+    if (failOnce && String(target).includes("/decisions/")) {
+      failOnce = false
+      throw new Error("simulated atomic rename failure")
+    }
+    return originalRename(source, target)
+  }
+
+  const extraction = {
+    decisions: [{
+      title: "Retry after atomic rename",
+      decision: "Use a canonical replace-on-rename write",
+      subjectKey: "atomic-rename"
+    }]
+  }
+  try {
+    await assert.rejects(service.saveExtraction({ project, extraction }), /simulated atomic rename failure/)
+  } finally {
+    fs.rename = originalRename
+  }
+
+  const afterFailure = await service.listRecords(project.key)
+  assert.equal(afterFailure.length, 1)
+  assert.equal(afterFailure[0].id, before.id)
+  assert.equal(await storage.read(before.path), before.content)
+  const filesAfterFailure = await storage.list("projects/" + project.key)
+  assert.equal(filesAfterFailure.some((file) => file.endsWith(".tmp")), false,
+    "failed atomic rename must remove its temporary file")
+
+  const retried = await service.saveExtraction({ project, extraction })
+  assert.equal(retried.committed, true)
+  const afterRetry = await service.listRecords(project.key)
+  assert.equal(afterRetry.length, 2)
+  assert.ok(afterRetry.some((record) => record.title === "Retry after atomic rename"))
+})
