@@ -244,6 +244,10 @@ async function startOpenCodeServer(name, cwd, root, common) {
   const port = await freePort()
   const home = path.join(root, "homes", name)
   const env = createOpenCodeEnv(home, common)
+  const configDir = path.join(home, ".config", "opencode")
+  await fs.mkdir(configDir, { recursive: true })
+  await fs.writeFile(path.join(configDir, "opencode.json"), env.OPENCODE_E2E_CONFIG, { mode: 0o600 })
+  delete env.OPENCODE_E2E_CONFIG
   const child = spawn(opencode, ["serve", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd,
     env,
@@ -327,7 +331,8 @@ function createOpenCodeEnv(home, common) {
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_DATA_HOME: path.join(home, ".local", "share"),
     XDG_CACHE_HOME: path.join(home, ".cache"),
-    OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    OPENCODE_CONFIG_DIR: path.join(home, ".config", "opencode"),
+    OPENCODE_E2E_CONFIG: JSON.stringify(config, null, 2),
     OPENCODE_PASSWORD: "shared-memory-real-cli-e2e-password",
     E2E_MOCK_OPENAI_API_KEY: "local-only-not-a-secret",
     NO_COLOR: "1"
