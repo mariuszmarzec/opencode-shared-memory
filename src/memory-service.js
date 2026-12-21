@@ -206,7 +206,17 @@ export class MemoryService {
     return this.withStorageWriteLock(() => this.withProjectLock(lockKey, () => this.storage.withLock("project-" + lockKey, async () => {
       const conflict = await this.readConflict(conflictId, key)
       if (!conflict) throw new Error("Conflict not found")
-      if (conflict.status !== "open" || conflict.version !== Number(expectedVersion)) return { resolved: false, stale: true, conflict }
+      if (conflict.status !== "open" || conflict.version !== Number(expectedVersion)) {
+        // A repeated request for the exact same conflict outcome is safe: the
+        // conflict ID binds the original accepted/proposed record pair, and the
+        // action binds the requested outcome. Preserve the first audit evidence.
+        if (conflict.status !== "open" && conflict.resolution?.action === action) {
+          return { resolved: true, replayed: true, noOp: true, conflict }
+        }
+        // A different action based on an old read must see the committed state
+        // and obtain fresh user approval before attempting another resolution.
+        return { resolved: false, stale: true, conflict }
+      }
       const accepted = conflict.accepted, proposed = conflict.proposed
       if (!accepted || !proposed) throw new Error("Conflict linked records are unavailable")
       const now = new Date().toISOString()

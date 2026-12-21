@@ -24,6 +24,7 @@ Record interchange uses versioned frontmatter metadata. Canonical serialization 
 - Conflict IDs derive from accepted/proposal IDs. Reprocessing reuses the pair; dismissed/resolved pairs remain suppressed. Multiple proposals for one subject stay independent.
 - `memory.search` attaches open conflict metadata to relevant hits. Context injection adds a bounded warning only when a linked decision is retrieved. `memory.conflicts` lists or reads linked conflicts. `memory.resolve_conflict` requires the exact conflict ID, observed version, explicit action and evidence.
 - Resolution actions: `kept_existing`, `proposal_approved`, `dismissed_false_positive`. Superseded decisions remain available for history and never expire automatically.
+- Replaying the same action for the same stable conflict ID is an idempotent no-op; the first resolution's evidence and timestamp remain canonical. A different action submitted against a stale version is rejected with the current conflict and linked decision statuses so the user can re-evaluate before approving another outcome.
 
 ## Resolution journal
 
