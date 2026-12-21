@@ -74,7 +74,7 @@ async function runSwitch(args, io) {
 
   const lockStorage = new FilesystemStorage(storagePath)
   return lockStorage.withLock("storage-writes", async () => {
-    await assertModeMarker(storagePath, sourceProvider)
+    await assertModeMarker(storagePath, sourceProvider, sourceProvider === "sqlite" ? sourceSqlitePath : storagePath)
     await assertNoPendingTransactions(storagePath)
     const sourceStore = await openStore(sourceProvider, {
       storagePath, sqlitePath: sourceSqlitePath, readonly: sourceProvider === "sqlite"
@@ -240,11 +240,11 @@ async function applySwitch(input) {
     }
 
     try {
-      await writeModeMarker(storagePath, targetProvider)
-      if (targetProvider === "markdown") await writeModeMarker(targetMarkdownPath, targetProvider)
+      await writeModeMarker(storagePath, targetProvider, targetProvider === "sqlite" ? targetSqlitePath : targetMarkdownPath)
+      if (targetProvider === "markdown") await writeModeMarker(targetMarkdownPath, targetProvider, targetMarkdownPath)
       await writeJsonFileAtomically(configPath, config)
     } catch (error) {
-      await writeModeMarker(storagePath, sourceProvider)
+      await writeModeMarker(storagePath, sourceProvider, sourceProvider === "sqlite" ? sourceSqlitePath : storagePath)
       if (targetProvider === "markdown") await fs.rm(path.join(targetMarkdownPath, ".storage-mode.json"), { force: true })
       throw error
     }
@@ -392,10 +392,13 @@ function isSharedMemoryPackage(value) {
   return normalized === PLUGIN_ID || normalized.endsWith("/" + PLUGIN_ID) || normalized === PLUGIN_ID + "@0.1.0"
 }
 
-async function assertModeMarker(storagePath, expectedProvider) {
+async function assertModeMarker(storagePath, expectedProvider, expectedStorePath) {
   const marker = await readModeMarker(storagePath)
   if (marker?.provider && marker.provider !== expectedProvider) {
     throw new Error("Storage mode marker says " + marker.provider + " but OpenCode config selects " + expectedProvider + "; refusing to migrate a stale store")
+  }
+  if (marker?.storePath && expectedStorePath && path.resolve(marker.storePath) !== path.resolve(expectedStorePath)) {
+    throw new Error("Storage mode marker points to " + marker.storePath + " but OpenCode config selects " + expectedStorePath + "; refusing to migrate a stale store")
   }
 }
 async function readModeMarker(storagePath) {
@@ -403,9 +406,13 @@ async function readModeMarker(storagePath) {
   if (!content) return null
   try { return JSON.parse(content) } catch { throw new Error("Storage mode marker is malformed") }
 }
-async function writeModeMarker(storagePath, provider) {
+async function writeModeMarker(storagePath, provider, storePath) {
   const storage = new FilesystemStorage(storagePath)
-  await storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider, updated_at: new Date().toISOString() }, null, 2) + "\n")
+  await storage.write(".storage-mode.json", JSON.stringify({
+    schema_version: 1, provider,
+    storePath: storePath ? path.resolve(storePath) : null,
+    updated_at: new Date().toISOString()
+  }, null, 2) + "\n")
 }
 async function assertNoPendingTransactions(storagePath) {
   const files = await new FilesystemStorage(storagePath).list(".transactions")
