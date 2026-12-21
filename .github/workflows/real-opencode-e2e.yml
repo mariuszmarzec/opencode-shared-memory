@@ -1,0 +1,53 @@
+name: Real OpenCode CLI E2E
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/real-opencode-e2e.yml"
+      - "src/**"
+      - "test/**"
+      - "test-support/**"
+      - "package.json"
+      - "package-lock.json"
+      - "docs/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/real-opencode-e2e.yml"
+      - "src/**"
+      - "test/**"
+      - "test-support/**"
+      - "package.json"
+      - "package-lock.json"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-cli:
+    name: OpenCode CLI 2.6.6 / Node 22 / Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install plugin dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm rebuild better-sqlite3 --foreground-scripts --no-audit --no-fund
+
+      - name: Install pinned OpenCode V2 CLI
+        run: |
+          npm install --global @opencode/cli@2.6.6
+          opencode --version
+
+      - name: Run unit, integration and real OpenCode CLI E2E tests
+        run: npm test
