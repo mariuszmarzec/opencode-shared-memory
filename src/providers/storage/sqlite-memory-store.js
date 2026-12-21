@@ -253,7 +253,7 @@ export class SqliteMemoryStore extends MemoryStore {
     this.db.prepare("INSERT INTO records_fts(records_fts) VALUES ('rebuild')").run()
     this.db.prepare("INSERT INTO records_fts(records_fts, rank) VALUES ('integrity-check', 1)").run()
   }
-  async searchRecords({ query, projectKey, scope = "project", limit = 8 } = {}) {
+  async searchRecords({ query, projectKey, scope = "project", limit = 8, type = null, status = null } = {}) {
     this.ensureOpen()
     const terms = String(query || "").toLowerCase().match(/[\p{L}\p{N}_-]+/gu) || []
     if (!terms.length) return []
@@ -263,6 +263,8 @@ export class SqliteMemoryStore extends MemoryStore {
     if (scope === "global") where.push("r.project_key = 'global'")
     else if (scope === "project") { where.push("(r.project_key = ? OR r.project_key = 'global')"); params.push(projectKey) }
     else if (scope !== "all") throw new Error("Unsupported search scope: " + scope)
+    if (type) { where.push("r.type = ?"); params.push(type) }
+    if (status) { where.push("r.status = ?"); params.push(status) }
     const rows = this.db.prepare(`
       SELECT r.id, r.title, r.type, r.status, r.project_key, r.record_json,
         bm25(records_fts, 5.0, 1.0, 1.5, 2.0) AS lexical_rank,
