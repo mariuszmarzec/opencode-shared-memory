@@ -154,8 +154,14 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
 
   // The provider must have observed real plugin tool definitions from both
   // independently-running OpenCode servers, not just one test host.
-  const readRequest = mock.requests.find((request) => request.marker?.kind === "READ")
-  const approveRequest = mock.requests.find((request) => request.marker?.kind === "APPROVE")
+  const readRequest = mock.requests.find((request) =>
+    request.marker?.kind === "READ" &&
+    request.toolNames.some((name) => /(^|[_.])conflicts$/.test(name))
+  )
+  const approveRequest = mock.requests.find((request) =>
+    request.marker?.kind === "APPROVE" &&
+    request.toolNames.some((name) => /resolve_conflict$/.test(name))
+  )
   assert.ok(readRequest?.toolNames.length > 0)
   assert.ok(approveRequest?.toolNames.length > 0)
 })
