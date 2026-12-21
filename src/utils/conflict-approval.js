@@ -23,8 +23,7 @@ export function explicitResolutionCommand(message, conflictId, action) {
   const match = text.match(pattern)
   if (!match) return null
 
-  const verb = match[0].trim().split(/\\s+/u)[0].toLowerCase()
-  return action + " conflict " + conflictId + " (user command: " + verb + ")"
+  return action + " conflict " + conflictId
 }
 
 function escapeRegExp(value) {
