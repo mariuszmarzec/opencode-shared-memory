@@ -26,7 +26,7 @@ export class MemoryService {
       if (markerContent) {
         let marker
         try { marker = JSON.parse(markerContent) } catch { throw new Error("Shared memory storage mode marker is malformed; refusing to guess the active backend") }
-          const expectedPath = this.storeLocation()
+        const expectedPath = this.storeLocation()
         if (marker.provider !== this.store.provider) throw new Error("Shared memory backend changed to " + marker.provider + "; restart OpenCode to load the active store")
         if (marker.storePath && expectedPath && path.resolve(marker.storePath) !== expectedPath) {
           throw new Error("Shared memory database path changed to " + marker.storePath + "; restart OpenCode to load the active store")
