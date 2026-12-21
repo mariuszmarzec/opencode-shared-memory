@@ -376,3 +376,76 @@ for (const provider of ["markdown", "sqlite"]) {
     await h.cleanup()
   })
 }
+
+
+for (const provider of ["markdown", "sqlite"]) {
+  test("unresolved conflict warning is injected for relevant retrieved memory (" + provider + ")", async (t) => {
+    const h = await host(t, provider, {
+      options: { context: { maxIndexChars: 2400 } }
+    })
+    const { conflict } = await seedConflict(h, provider)
+    const event = {
+      sessionID: "conflict-context-" + provider,
+      messages: [{ role: "user", text: "PostgreSQL" }],
+      system: []
+    }
+    await h.hooks.get("context")(event)
+    const injected = event.system.map((item) => item.text).join("\\n")
+    assert.match(injected, /WARNING: conflict/)
+    assert.match(injected, new RegExp(conflict.id))
+    assert.match(injected, /remains authoritative/)
+    assert.match(injected, /is not approved/)
+    assert.ok(injected.length <= 2400, "conflict context must respect maxIndexChars")
+    await h.cleanup()
+  })
+
+  for (const failureMode of ["provider error", "malformed output", "timeout"]) {
+    test("failed LLM extraction remains retryable (" + provider + ", " + failureMode + ")", { timeout: 10000 }, async (t) => {
+      let calls = 0
+      const validOutput = JSON.stringify({
+        summary: "",
+        decisions: [],
+        constraints: [{
+          title: "Retry after " + failureMode,
+          detail: "The LLM failure must not mark this capture as saved; retry-token remains durable.",
+          tags: ["retry"]
+        }],
+        discoveries: [],
+        unresolved: [],
+        rejectedApproaches: []
+      })
+      const h = await host(t, provider, {
+        options: { llm: { timeoutMs: 30 } },
+        generateFactory: async () => {
+          calls++
+          if (calls === 1) {
+            if (failureMode === "provider error") throw new Error("synthetic LLM transport failure")
+            if (failureMode === "malformed output") return { text: "not valid JSON" }
+            return new Promise(() => {})
+          }
+          return { text: validOutput }
+        }
+      })
+
+      h.push("session.created", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await h.streamState.value.waitConsumed(1)
+      const failed = h.nextFailure()
+      h.push("session.execution.succeeded", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await h.streamState.value.waitConsumed(2)
+      const failure = await failed
+      assert.equal(calls, 1)
+      assert.match(failure.message, /Memory capture failed/)
+      assert.equal((await persistedRecords(h, provider)).length, 0,
+        "an extraction failure must not write or acknowledge a memory record")
+
+      const finished = h.nextCapture()
+      h.push("session.execution.succeeded", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await finished
+      const records = await persistedRecords(h, provider)
+      assert.equal(calls, 2)
+      assert.equal(records.length, 1)
+      assert.match(records[0].body, /retry-token/)
+      await h.cleanup()
+    })
+  }
+}
