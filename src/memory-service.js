@@ -237,7 +237,7 @@ export class MemoryService {
           updateRecordObject(accepted, { status: "superseded", supersededBy: proposed.id, expiresAt: null, updatedAt: now }),
           updateRecordObject(proposed, {
             status: "accepted", supersedes: accepted.id, expiresAt: null, updatedAt: now,
-            approvalEvidence: { action, targetId: conflictId, timestamp: now, rationale: evidence }
+            approvalEvidence: { action, targetId: conflictId, actor: "user", timestamp: now, rationale: evidence }
           })
         )
       }
