@@ -18,5 +18,5 @@ export class SearchProvider {
  * VectorSearchProvider.remove(ids) -> remove expired record IDs from the index
  * EmbeddingProvider from ./embedding-provider.js: embed(texts) -> number[][]
  *
- * Markdown remains the source of truth; a vector index is a rebuildable cache.
+ * Markdown and SQLite remain canonical stores; a vector index is a rebuildable cache.
  */
