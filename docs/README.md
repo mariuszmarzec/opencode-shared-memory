@@ -10,6 +10,7 @@ curated project knowledge across independent sessions and workspaces.
 - [Configuration](configuration.md) — supported options and per-installation privacy settings.
 - [ADR 0001](adr/0001-decision-conflict-lifecycle.md) — design decisions for Issue #3.
 - [Tests](../test/) — automated behavior coverage.
+- [Real OpenCode CLI E2E](real-opencode-e2e.md) — isolated multi-process runtime verification.
 
 ## Design constraints
 
