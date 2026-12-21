@@ -67,7 +67,7 @@ Use the exact provider and model IDs exposed by your OpenCode installation, not 
 
 ## Manul privacy
 
-The plugin default is `privacy.excludeAgents: ["manul"]`: Manul sessions can read shared memory but do not publish their own context by default.
+The plugin default is `privacy.excludeAgents: ["manul"]`: Manul sessions can read shared memory but do not publish their own context by default. Per-installation configuration is merged over the defaults; arrays replace the default array. To add exclusions while keeping Manul private, include `"manul"` alongside the additional agent IDs. To intentionally override the default and allow Manul publishing, set `privacy.excludeAgents` to an explicit list that omits it.
 
 To exclude a generic agent that runs Manul tasks:
 
