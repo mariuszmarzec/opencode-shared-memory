@@ -87,7 +87,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
 
   // A approves the proposal using the tool registered by the real plugin.
   const approvalResult = await runOpenCode(serverA, worktrees.a,
-    "SM_E2E:APPROVE:" + pending.id + ":" + pending.version)
+    "approve conflict " + pending.id + "\\nSM_E2E:APPROVE:" + pending.id + ":" + pending.version)
   expectOutput(approvalResult, "APPROVE_OK")
   assert.ok(mock.requests.some((request) =>
     request.marker?.kind === "APPROVE" &&
@@ -103,7 +103,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
   // B is still the same OpenCode server process that observed version 1.
   // An exact replay is safe and must not replace the first audit evidence.
   const replayResult = await runOpenCode(serverB, worktrees.b,
-    "SM_E2E:REPLAY:" + pending.id + ":" + pending.version)
+    "approve conflict " + pending.id + "\\nSM_E2E:REPLAY:" + pending.id + ":" + pending.version)
   expectOutput(replayResult, "REPLAY_OK")
   assert.ok(mock.completed.some((item) =>
     item.kind === "REPLAY" && typeof item.toolOutput === "string" &&
@@ -118,7 +118,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
 
   // A different decision from B's stale observation must be rejected.
   const staleResult = await runOpenCode(serverB, worktrees.b,
-    "SM_E2E:STALE:" + pending.id + ":" + pending.version)
+    "keep conflict " + pending.id + "\\nSM_E2E:STALE:" + pending.id + ":" + pending.version)
   expectOutput(staleResult, "STALE_REJECTED")
   assert.ok(mock.completed.some((item) =>
     item.kind === "STALE" && typeof item.toolOutput === "string" &&
