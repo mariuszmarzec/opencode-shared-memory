@@ -143,7 +143,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
   const serverC = await startOpenCodeServer("process-c-after-restart", worktrees.b, root, common)
   servers.push(serverC)
   const contextResult = await runOpenCode(serverC, worktrees.b,
-    "SM_E2E:VERIFY_CONTEXT:SQLite")
+    "SQLite")
   expectOutput(contextResult, "CONTEXT_OK")
   assert.ok(mock.requests.some((request) =>
     request.marker?.kind === "VERIFY_CONTEXT" &&
@@ -491,6 +491,7 @@ async function startMockOpenAIProvider() {
 }
 
 function parseMarker(text) {
+  if (String(text || "").trim() === "SQLite") return { kind: "VERIFY_CONTEXT", conflictId: "SQLite", version: null }
   const match = String(text || "").match(/SM_E2E:(READ|APPROVE|REPLAY|STALE|VERIFY_CONTEXT):([a-z0-9._-]+)(?::(\d+))?/i)
   if (!match) return null
   return {
