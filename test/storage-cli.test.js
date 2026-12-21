@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { runCli } from "../src/cli.js"
+import { runCli, parseOpenCodeConfig } from "../src/cli.js"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
@@ -62,11 +62,7 @@ async function invoke(args, io) {
   assert.equal(result, 0, io.errors.join("\n"))
 }
 function configOptions(configPath) {
-  return fs.readFile(configPath, "utf8").then((source) => {
-    const withoutComments = source.replace(/^\\s*\\/\\/.*$/gm, "")
-    const withoutTrailingCommas = withoutComments.replace(/,\\s*([}\\]])/g, "$1")
-    return JSON.parse(withoutTrailingCommas)
-  })
+  return fs.readFile(configPath, "utf8").then(parseOpenCodeConfig)
 }
 
 test("storage CLI status, dry-run, Markdown -> SQLite -> Markdown -> SQLite and config preservation", { timeout: 60000 }, async (t) => {
