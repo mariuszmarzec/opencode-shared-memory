@@ -80,4 +80,4 @@ This means changes made while SQLite was active are exported to a fresh Markdown
 
 ## Search semantics
 
-SQLite uses FTS5 with BM25 ranking. It is lexical full-text retrieval: token overlap and phrase matching, not meaning or synonym understanding. FTS5 is not vector search and has no embedding model. Markdown mode continues to use the existing Markdown lexical search provider.
+SQLite uses FTS5 with BM25 ranking. It is lexical full-text retrieval: token overlap and phrase matching, not meaning or synonym understanding. Both providers support optional `type` and `status` filters and enforce project/global scope, shared visibility and expiry. FTS5 is not vector search and has no embedding model. Markdown mode continues to use the existing Markdown lexical search provider.
