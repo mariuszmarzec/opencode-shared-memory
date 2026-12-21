@@ -370,6 +370,9 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.equal(proposed.status, "accepted")
     assert.equal(proposed.approvalEvidence.actor, "user")
     assert.equal(proposed.approvalEvidence.targetId, conflict.id)
-    assert.match(proposed.approvalEvidence.rationale, /proposal_approved conflict/)
+    assert.match(proposed.approvalEvidence.rationale, /proposal_approved/)
+    assert.equal(proposed.approvalEvidence.rationale.includes(conflict.id), false,
+      "the conflict ID is kept in targetId, not duplicated in free-text evidence")
+    await h.cleanup()
   })
 }
