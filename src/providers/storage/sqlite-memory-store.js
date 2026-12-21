@@ -141,10 +141,8 @@ export class SqliteMemoryStore extends MemoryStore {
   async listRecords({ projectKey = null, scope = "all", includeExpired = false, visibility = null, type = null, status = null } = {}) {
     this.ensureOpen()
     const where = [], params = []
-    if (projectKey && scope !== "all") {
-      if (scope === "global") where.push("project_key = 'global'")
-      else { where.push("(project_key = ? OR project_key = 'global')"); params.push(projectKey) }
-    } else if (projectKey && scope === "all") { where.push("(project_key = ? OR project_key = 'global')"); params.push(projectKey) }
+    if (scope === "global") where.push("project_key = 'global'")
+    else if (projectKey) { where.push("(project_key = ? OR project_key = 'global')"); params.push(projectKey) }
     if (!includeExpired) where.push("(expires_at IS NULL OR expires_at > ?)")
     if (!includeExpired) params.push(new Date().toISOString())
     if (visibility) { where.push("visibility = ?"); params.push(visibility) }
