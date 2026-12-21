@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import path from "node:path"
 import {
   createRecord, createConflict, parseRecord, parseConflict, serializeRecord,
   temporaryExpiry, normalizeSubjectKey, toRecordPayload, recordRelativePath
@@ -25,9 +26,19 @@ export class MemoryService {
       if (markerContent) {
         let marker
         try { marker = JSON.parse(markerContent) } catch { throw new Error("Shared memory storage mode marker is malformed; refusing to guess the active backend") }
+          const expectedPath = this.storeLocation()
         if (marker.provider !== this.store.provider) throw new Error("Shared memory backend changed to " + marker.provider + "; restart OpenCode to load the active store")
+        if (marker.storePath && expectedPath && path.resolve(marker.storePath) !== expectedPath) {
+          throw new Error("Shared memory database path changed to " + marker.storePath + "; restart OpenCode to load the active store")
+        }
+        if (!marker.storePath && expectedPath) {
+          await this.storage.write(".storage-mode.json", JSON.stringify({ ...marker, storePath: expectedPath, updated_at: new Date().toISOString() }, null, 2) + "\n")
+        }
       } else {
-        await this.storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider: this.store.provider, updated_at: new Date().toISOString() }, null, 2) + "\n")
+        await this.storage.write(".storage-mode.json", JSON.stringify({
+          schema_version: 1, provider: this.store.provider, storePath: this.storeLocation(),
+          updated_at: new Date().toISOString()
+        }, null, 2) + "\n")
       }
       await this.store.initialize()
       await this.searchProvider.initialize?.(this.store)
@@ -35,6 +46,13 @@ export class MemoryService {
       await this.rebuildAllProjectIndexes()
       await this.rebuildGlobalIndex()
     }, { staleAfterMs: 120000, waitMs: 120000 })
+  }
+
+  storeLocation() {
+    const configuredPath = this.store.provider === "sqlite"
+      ? this.store.databasePath
+      : (this.options?.storagePath || this.storage.root)
+    return configuredPath ? path.resolve(configuredPath) : null
   }
 
   async close() { await this.store.close?.() }
@@ -46,6 +64,10 @@ export class MemoryService {
     try { marker = JSON.parse(content) } catch { throw new Error("Shared memory storage mode marker is malformed") }
     if (marker.provider && marker.provider !== this.store.provider) {
       throw new Error("Shared memory backend switched to " + marker.provider + "; this OpenCode process is using stale " + this.store.provider + " storage. Restart OpenCode.")
+    }
+    const expectedPath = this.storeLocation()
+    if (marker.storePath && expectedPath && path.resolve(marker.storePath) !== expectedPath) {
+      throw new Error("Shared memory database path switched to " + marker.storePath + "; this OpenCode process is using stale " + expectedPath + ". Restart OpenCode.")
     }
   }
   async withStorageWriteLock(callback) {
