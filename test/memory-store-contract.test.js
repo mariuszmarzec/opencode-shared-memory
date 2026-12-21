@@ -7,6 +7,7 @@ import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.j
 import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
 import { createRecord, createConflict } from "../src/utils/records.js"
+import { MemoryService } from "../src/memory-service.js"
 
 async function withStore(t, provider) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-contract-"))
@@ -106,3 +107,26 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.equal((await store.healthCheck()).ok, true)
   })
 }
+
+
+test("stale SQLite process refuses writes when the active provider uses another database path", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-mode-marker-"))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const storage = new FilesystemStorage(root)
+  await storage.ensure()
+  const oldDatabasePath = path.join(root, "memory-old.sqlite")
+  const newDatabasePath = path.join(root, "memory-new.sqlite")
+  const memory = new MemoryService({
+    storage,
+    store: { provider: "sqlite", databasePath: oldDatabasePath },
+    options: { storagePath: root }
+  })
+
+  await storage.write(".storage-mode.json", JSON.stringify({ schema_version: 1, provider: "sqlite" }))
+  await assert.doesNotReject(memory.assertActiveStore(), "legacy provider-only markers remain readable")
+
+  await storage.write(".storage-mode.json", JSON.stringify({
+    schema_version: 1, provider: "sqlite", storePath: newDatabasePath
+  }))
+  await assert.rejects(memory.assertActiveStore(), /database path switched/)
+})
