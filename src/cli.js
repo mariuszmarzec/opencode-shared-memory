@@ -149,7 +149,6 @@ async function applySwitch(input) {
   const targetPath = targetProvider === "sqlite" ? targetSqlitePath : targetMarkdownPath
   const stagingPath = targetPath + ".staging"
   let stagingStore = null
-  let activated = Boolean(targetAlreadyMigrated)
 
   const configContents = await fs.readFile(configPath)
   await fs.copyFile(configPath, configBackup)
@@ -180,6 +179,24 @@ async function applySwitch(input) {
   }
 
   try {
+    if (targetAlreadyMigrated) {
+      const existingTarget = await openStore(targetProvider, {
+        storagePath: targetMarkdownPath, sqlitePath: targetSqlitePath,
+        readonly: targetProvider === "sqlite"
+      })
+      try {
+        const targetSnapshot = await snapshotMemoryStore(existingTarget)
+        const comparison = compareSnapshots(sourceSnapshot, targetSnapshot)
+        if (!comparison.ok) throw new Error("Existing target verification failed: " + comparison.differences.slice(0, 20).join("; "))
+        const health = await existingTarget.healthCheck()
+        if (!health.ok) throw new Error("Existing target health check failed")
+        const searchVerification = await verifySearchPath(targetProvider, targetPath, existingTarget, sourceSnapshot)
+        if (!searchVerification.ok) throw new Error("Existing target search verification failed")
+        io.log("Target search verification: " + JSON.stringify(searchVerification))
+      } finally {
+        await existingTarget.close?.()
+      }
+    }
     if (!targetAlreadyMigrated) {
       if (targetProvider === "sqlite") {
         stagingStore = new SqliteMemoryStore(stagingPath)
@@ -204,11 +221,9 @@ async function applySwitch(input) {
           await fs.rename(targetSqlitePath, emptyBackup)
         }
         await fs.rename(stagingPath, targetSqlitePath)
-        activated = true
       } else {
         if (await exists(targetMarkdownPath)) throw new Error("Markdown destination appeared during migration; refusing to overwrite it")
         await fs.rename(stagingPath, targetMarkdownPath)
-        activated = true
       }
     }
 
