@@ -90,7 +90,11 @@ function startPluginProcess(storagePath, sqlitePath, workspace) {
 
 test("independent plugin processes reject stale choices, replay identical approval, and inject the committed decision after restart", { timeout: 90000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-conflict-processes-"))
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 }))
+  const processes = []
+  t.after(async () => {
+    await Promise.all(processes.map((process) => process.stop()))
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
+  })
 
   const bare = path.join(root, "origin.git")
   const checkout = path.join(root, "checkout")
@@ -146,9 +150,6 @@ test("independent plugin processes reject stale choices, replay identical approv
   assert.equal(conflicts.length, 1, "fixture must produce one pending conflict")
   const pending = conflicts[0]
   await service.close()
-
-  const processes = []
-  t.after(async () => { await Promise.all(processes.map((process) => process.stop())) })
 
   // B observes and retains the original conflict version in its long-lived process.
   const processB = startPluginProcess(storagePath, sqlitePath, worktreeB)
