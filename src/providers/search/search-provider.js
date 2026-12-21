@@ -13,7 +13,7 @@ export class SearchProvider {
  * Future V2 adapter contracts (intentionally not implemented in the MVP):
  *
  * VectorSearchProvider.search({ query, projectKey, scope, limit })
- * VectorSearchProvider.initialize(storage) -> rebuild from canonical Markdown
+ * VectorSearchProvider.initialize(store) -> rebuild from canonical records
  * VectorSearchProvider.index(records) -> upsert metadata + embedding vectors
  * VectorSearchProvider.remove(ids) -> remove expired record IDs from the index
  * EmbeddingProvider from ./embedding-provider.js: embed(texts) -> number[][]
