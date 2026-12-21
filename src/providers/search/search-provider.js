@@ -1,6 +1,6 @@
 /**
- * SearchProvider contract. Markdown is canonical storage; implementations are
- * rebuildable indexes. The default methods keep file search zero-infrastructure.
+ * SearchProvider contract. Search implementations query canonical MemoryStore
+ * data or maintain a rebuildable index derived from those records.
  */
 export class SearchProvider {
   async initialize(_storage) { /* optional: rebuild a secondary index from canonical Markdown */ }
