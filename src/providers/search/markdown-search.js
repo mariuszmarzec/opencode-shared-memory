@@ -4,7 +4,7 @@ import { normalizeWhitespace } from "../../utils/text.js"
 
 export class MarkdownSearchProvider extends SearchProvider {
   constructor(storage, options = {}) { super(); this.storage = storage; this.maxScanFiles = options.maxScanFiles ?? 5000 }
-  async search({ query, projectKey, scope = "project", limit = 8 }) {
+  async search({ query, projectKey, scope = "project", limit = 8, type = null, status = null }) {
     const queryTerms = tokenize(query)
     if (!queryTerms.length) return []
     const files = await this.storage.list("projects")
@@ -18,6 +18,8 @@ export class MarkdownSearchProvider extends SearchProvider {
       if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) continue
       if (scope === "project" && record.projectKey && record.projectKey !== projectKey) continue
       if (scope === "global" && record.projectKey !== "global") continue
+      if (type && record.type !== type) continue
+      if (status && record.status !== status) continue
       const title = record.title || file.split("/").at(-1).replace(/\.md$/, "")
       const haystack = normalizeWhitespace(title + " " + record.type + " " + record.subjectKey + " " + (record.tags || []).join(" ") + " " + record.body)
       const score = scoreTerms(queryTerms, tokenize(haystack), haystack.toLowerCase(), query.toLowerCase()) + (record.status === "accepted" ? 1.5 : 0)
