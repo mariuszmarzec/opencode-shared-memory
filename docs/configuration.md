@@ -76,3 +76,37 @@ To exclude a generic agent that runs Manul tasks:
 - place .opencode-shared-memory-private in each Manul workspace root.
 
 To allow Manul (or any other agent) to publish shared memory, set `privacy.excludeAgents` and `privacy.excludeDirectoryPatterns` to empty lists in your own plugin options. Read access is unaffected either way: excluded sessions can still receive shared knowledge and use the read-only memory tools.
+
+
+## Storage provider
+
+The default remains Markdown, including for installations that already use the legacy `storage.provider: "filesystem"` value. No existing store is migrated automatically.
+
+Markdown mode:
+
+```json
+{
+  "storage": { "provider": "markdown" },
+  "search": { "provider": "markdown" }
+}
+```
+
+SQLite + FTS5 mode:
+
+```json
+{
+  "storage": {
+    "provider": "sqlite",
+    "sqlitePath": "~/.local/share/opencode/shared-memory.sqlite"
+  },
+  "search": { "provider": "fts5" }
+}
+```
+
+When SQLite is selected without an explicit search provider, the plugin selects FTS5. SQLite and FTS5 are a matched configuration; selecting FTS5 with Markdown storage is rejected. The legacy `filesystem` storage provider and `files` search provider are normalized to Markdown so existing configurations remain compatible.
+
+The SQLite database stores canonical records in ordinary tables. Its FTS5 virtual table is a derived, transactionally maintained projection that can be rebuilt from canonical records. FTS5 uses lexical token matching and BM25 relevance ranking; it does not understand synonyms or semantic equivalence and is not vector search.
+
+Use `opencode-shared-memory storage status` to inspect the effective backend, database/store path, counts and health. See [storage migration](storage-migration.md) before changing providers. Changing the active provider requires a restart/reload of OpenCode; the CLI does not restart running sessions.
+
+Do not set `storage.provider` or `search.provider` manually when switching an existing installation. Use the CLI so that the store is backed up, migrated, verified and the matching plugin configuration is changed as one guarded operation.

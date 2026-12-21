@@ -13,11 +13,11 @@ curated project knowledge across independent sessions and workspaces.
 
 ## Design constraints
 
-- Markdown records are canonical; conflict state is stored as versioned JSON beside project/global records.
+- Exactly one MemoryStore backend is canonical and writable: Markdown or SQLite. SQLite conflicts/records are stored in canonical tables; Markdown conflicts use versioned JSON beside project/global records.
 - Extraction creates proposals only. Acceptance and superseding require explicit user resolution.
 - Open conflicts are visible in search results and bounded context warnings.
 - Retention applies by category, but accepted and superseded decisions remain permanent.
-- Search indexes and generated indexes are disposable projections.
+- FTS5/search indexes and generated Markdown indexes are disposable projections; canonical SQLite records are ordinary rows.
 - Graceful shutdown drains queued captures, but the in-memory queue is not crash-durable.
 - Manul sessions are read-only by default and do not publish memory unless the
   supported per-installation configuration explicitly changes that boundary.

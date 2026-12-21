@@ -17,6 +17,10 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@opencode/plugin": "^2.0.0"
+    "@opencode/plugin": "^2.0.0",
+    "better-sqlite3": "12.9.0"
+  },
+  "bin": {
+    "opencode-shared-memory": "bin/opencode-shared-memory.js"
   }
 }

@@ -4,11 +4,11 @@ import { normalizeWhitespace } from "../../utils/text.js"
 
 export class MarkdownSearchProvider extends SearchProvider {
   constructor(storage, options = {}) { super(); this.storage = storage; this.maxScanFiles = options.maxScanFiles ?? 5000 }
-  async search({ query, projectKey, scope = "project", limit = 8 }) {
+  async search({ query, projectKey, scope = "project", limit = 8, type = null, status = null }) {
     const queryTerms = tokenize(query)
     if (!queryTerms.length) return []
     const files = await this.storage.list("projects")
-    const globalFiles = scope === "all" || scope === "global" ? await this.storage.list("global") : []
+    const globalFiles = await this.storage.list("global")
     const relevantFiles = [...files.filter((f) => f.endsWith(".md") && (scope !== "project" || f.startsWith("projects/" + projectKey + "/"))), ...globalFiles.filter((f) => f.endsWith(".md"))].slice(0, this.maxScanFiles)
     const results = []
     for (const file of relevantFiles) {
@@ -16,8 +16,10 @@ export class MarkdownSearchProvider extends SearchProvider {
       const content = await this.storage.read(file); if (!content) continue
       const record = parseRecord(content, file); if (!record || record.visibility !== "shared") continue
       if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) continue
-      if (scope === "project" && record.projectKey && record.projectKey !== projectKey) continue
+      if (scope === "project" && record.projectKey && record.projectKey !== projectKey && record.projectKey !== "global") continue
       if (scope === "global" && record.projectKey !== "global") continue
+      if (type && record.type !== type) continue
+      if (status && record.status !== status) continue
       const title = record.title || file.split("/").at(-1).replace(/\.md$/, "")
       const haystack = normalizeWhitespace(title + " " + record.type + " " + record.subjectKey + " " + (record.tags || []).join(" ") + " " + record.body)
       const score = scoreTerms(queryTerms, tokenize(haystack), haystack.toLowerCase(), query.toLowerCase()) + (record.status === "accepted" ? 1.5 : 0)
