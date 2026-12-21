@@ -328,6 +328,7 @@ function createOpenCodeEnv(home, common) {
     XDG_DATA_HOME: path.join(home, ".local", "share"),
     XDG_CACHE_HOME: path.join(home, ".cache"),
     OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    OPENCODE_PASSWORD: "shared-memory-real-cli-e2e-password",
     E2E_MOCK_OPENAI_API_KEY: "local-only-not-a-secret",
     NO_COLOR: "1"
   }
