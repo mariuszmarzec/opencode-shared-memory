@@ -251,7 +251,7 @@ async function openStore(provider, { storagePath, sqlitePath, readonly = false }
 async function resolvePluginConfiguration(explicitPath) {
   const configPath = await resolveConfigPath(explicitPath)
   const original = await fs.readFile(configPath, "utf8")
-  const config = JSON.parse(removeTrailingCommas(stripJsonComments(original)))
+  const config = parseOpenCodeConfig(original)
   const arrays = ["plugins", "plugin"].filter((key) => Array.isArray(config[key]))
   const matches = []
   for (const key of arrays) {
@@ -433,4 +433,8 @@ function helpText() {
     "",
     "FTS5 is lexical full-text search, not semantic/vector search. Switching requires restarting OpenCode."
   ].join("\n")
+}
+
+export function parseOpenCodeConfig(source) {
+  return JSON.parse(removeTrailingCommas(stripJsonComments(source)))
 }
