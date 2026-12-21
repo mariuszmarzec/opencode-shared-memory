@@ -27,7 +27,7 @@ An unresolved conflict is attached to relevant `memory.search` hits for both lin
 
 ## Capture guarantees
 
-Same-session terminal events are serialized in arrival order. The capture fingerprint is marked completed only after successful empty extraction or canonical storage completion. Context, LLM and canonical storage failures leave the fingerprint retryable on a later eligible terminal event. Search/index failures are best effort and do not invalidate a committed Markdown write. Shutdown aborts event intake, waits for the event loop to end, then drains observed tasks with a bounded timeout.
+Same-session terminal events are serialized in arrival order. The capture fingerprint is marked completed only after successful empty extraction or canonical storage completion. Context, LLM and canonical storage failures leave the fingerprint retryable on a later eligible terminal event. Search/index failures are best effort and do not invalidate a committed Markdown write. Retention cleanup is scheduled only after the accepted terminal capture for that event settles, so housekeeping cannot acquire the shared storage lock ahead of the capture. Shutdown aborts event intake, waits for the event loop to end, then drains observed capture and cleanup tasks with a bounded timeout.
 
 No durable outbox is introduced. The guarantee is graceful-shutdown draining and retry on a subsequent eligible event in the same process, not recovery after SIGKILL, process crash, OS restart or power loss. A durable queue must be coordinated with Issue #2 and is not implemented here.
 
