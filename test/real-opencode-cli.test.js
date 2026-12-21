@@ -143,7 +143,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
   const serverC = await startOpenCodeServer("process-c-after-restart", worktrees.b, root, common)
   servers.push(serverC)
   const contextResult = await runOpenCode(serverC, worktrees.b,
-    "SM_E2E:VERIFY_CONTEXT SQLite")
+    "SM_E2E:VERIFY_CONTEXT:SQLite")
   expectOutput(contextResult, "CONTEXT_OK")
   assert.ok(mock.requests.some((request) =>
     request.marker?.kind === "VERIFY_CONTEXT" &&
@@ -265,8 +265,15 @@ async function startOpenCodeServer(name, cwd, root, common) {
   child.stdout.on("data", (chunk) => { server.stdout = (server.stdout + chunk).slice(-60000) })
   child.stderr.on("data", (chunk) => { server.stderr = (server.stderr + chunk).slice(-60000) })
 
-  await waitForServer(server)
-  return server
+  try {
+    await waitForServer(server)
+    return server
+  } catch (error) {
+    child.kill("SIGTERM")
+    await sleep(500)
+    if (child.exitCode === null) child.kill("SIGKILL")
+    throw error
+  }
 }
 
 function createOpenCodeEnv(home, common) {
