@@ -80,7 +80,8 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
     request.toolNames.some((name) => /(^|[_.])conflicts$/.test(name))
   ), "the real OpenCode request must contain the plugin's memory.conflicts tool")
   assert.ok(mock.completed.some((item) =>
-    item.kind === "READ" && item.toolOutput.includes(pending.id) &&
+    item.kind === "READ" && typeof item.toolOutput === "string" &&
+    item.toolOutput.includes(pending.id) &&
     item.toolOutput.includes('"version": 1') && item.toolOutput.includes('"status": "open"')
   ), "OpenCode must execute memory.conflicts and return the pending conflict to the model")
 
@@ -105,7 +106,8 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
     "SM_E2E:REPLAY:" + pending.id + ":" + pending.version)
   expectOutput(replayResult, "REPLAY_OK")
   assert.ok(mock.completed.some((item) =>
-    item.kind === "REPLAY" && /Idempotent replay; no changes were written/.test(item.toolOutput)
+    item.kind === "REPLAY" && typeof item.toolOutput === "string" &&
+    /Idempotent replay; no changes were written/.test(item.toolOutput)
   ), "the second OpenCode process must receive the idempotent-replay result")
 
   const afterReplay = await readConflictSnapshot(sqlitePath, pending.id)
@@ -119,7 +121,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
     "SM_E2E:STALE:" + pending.id + ":" + pending.version)
   expectOutput(staleResult, "STALE_REJECTED")
   assert.ok(mock.completed.some((item) =>
-    item.kind === "STALE" &&
+    item.kind === "STALE" && typeof item.toolOutput === "string" &&
     /no mutation was performed/i.test(item.toolOutput) &&
     /proposal_approved/.test(item.toolOutput)
   ), "a different stale action must be rejected with the committed outcome")
