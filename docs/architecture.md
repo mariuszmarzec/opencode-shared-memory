@@ -11,7 +11,7 @@ Two implementations are supported:
 
 The configured `storage.provider` selects exactly one canonical writable backend. Legacy `filesystem` maps to Markdown. SQLite mode is paired with `search.provider: "fts5"`; Markdown mode retains lexical Markdown search. Generated project/global index files are projections, not canonical records.
 
-SQLite FTS5 indexes title, body, tags and subject key. Insert/update/delete triggers maintain the external-content FTS index in the same transaction as the canonical record write. The index is rebuildable and checked during store initialization. Search uses BM25 with deterministic tie-breaks and respects project/global scope, shared visibility and expiry. It is lexical retrieval, not semantic/vector search.
+SQLite FTS5 indexes title, body, tags and subject key. Insert/update/delete triggers maintain the external-content FTS index in the same transaction as the canonical record write. The index is rebuildable and checked during store initialization. Search uses BM25 with deterministic tie-breaks and respects project/global scope, shared visibility and expiry; optional type and status filters are supported. It is lexical retrieval, not semantic/vector search.
 
 Record interchange uses versioned frontmatter metadata. Canonical serialization and hashes are backend-independent, including IDs, scope, project key, status, timestamps, visibility, tags, extensible metadata and decision relations. `INDEX.md` is never imported as a record; it is regenerated from canonical records.
 
