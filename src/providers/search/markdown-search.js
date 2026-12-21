@@ -8,7 +8,7 @@ export class MarkdownSearchProvider extends SearchProvider {
     const queryTerms = tokenize(query)
     if (!queryTerms.length) return []
     const files = await this.storage.list("projects")
-    const globalFiles = scope === "all" || scope === "global" ? await this.storage.list("global") : []
+    const globalFiles = await this.storage.list("global")
     const relevantFiles = [...files.filter((f) => f.endsWith(".md") && (scope !== "project" || f.startsWith("projects/" + projectKey + "/"))), ...globalFiles.filter((f) => f.endsWith(".md"))].slice(0, this.maxScanFiles)
     const results = []
     for (const file of relevantFiles) {
