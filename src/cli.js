@@ -6,6 +6,7 @@ import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.j
 import { SqliteMemoryStore } from "./providers/storage/sqlite-memory-store.js"
 import { snapshotMemoryStore, migrateMemoryStore, compareSnapshots } from "./migration/storage-migration.js"
 import { renderGlobalIndex, renderProjectIndex } from "./context/index-renderer.js"
+import { MarkdownSearchProvider } from "./providers/search/markdown-search.js"
 
 const PLUGIN_ID = "opencode-shared-memory"
 
@@ -150,11 +151,32 @@ async function applySwitch(input) {
   let stagingStore = null
   let activated = Boolean(targetAlreadyMigrated)
 
+  const configContents = await fs.readFile(configPath)
   await fs.copyFile(configPath, configBackup)
+  if (!(await fs.readFile(configBackup)).equals(configContents)) {
+    throw new Error("OpenCode configuration backup verification failed")
+  }
   if (sourceProvider === "markdown") {
     await copyDirectoryWithoutLocks(storagePath, sourceBackup)
   } else {
     await sourceStore.backup(sourceBackup)
+  }
+
+  const backupStore = await openStore(sourceProvider, {
+    storagePath: sourceProvider === "markdown" ? sourceBackup : storagePath,
+    sqlitePath: sourceProvider === "sqlite" ? sourceBackup : sourceSqlitePath,
+    readonly: sourceProvider === "sqlite"
+  })
+  try {
+    const backupSnapshot = await snapshotMemoryStore(backupStore)
+    const backupComparison = compareSnapshots(sourceSnapshot, backupSnapshot)
+    if (!backupComparison.ok) {
+      throw new Error("Source backup verification failed: " + backupComparison.differences.slice(0, 20).join("; "))
+    }
+    const backupHealth = await backupStore.healthCheck()
+    if (!backupHealth.ok) throw new Error("Source backup health check failed")
+  } finally {
+    await backupStore.close?.()
   }
 
   try {
@@ -170,7 +192,9 @@ async function applySwitch(input) {
       const migration = await migrateMemoryStore(sourceStore, stagingStore, { resume: true })
       if (!migration.verified) throw new Error("Migration did not pass hash verification")
       if (targetProvider === "markdown") await renderMarkdownIndexes(stagingStore, stagingPath)
+      const searchVerification = await verifySearchPath(targetProvider, stagingPath, stagingStore, sourceSnapshot)
       if (targetProvider === "sqlite") stagingStore.db.pragma("wal_checkpoint(TRUNCATE)")
+      io.log("Target search verification: " + JSON.stringify(searchVerification))
       await stagingStore.close()
       stagingStore = null
 
@@ -220,6 +244,38 @@ async function applySwitch(input) {
   } finally {
     await stagingStore?.close?.()
   }
+}
+
+async function verifySearchPath(provider, root, store, snapshot) {
+  const now = new Date()
+  const candidates = snapshot.records
+    .map((item) => item.record)
+    .filter((record) => record.visibility === "shared" && (!record.expiresAt || record.expiresAt > now))
+  const search = provider === "sqlite"
+    ? { search: (input) => store.searchRecords(input) }
+    : new MarkdownSearchProvider(new FilesystemStorage(root), { maxScanFiles: Math.max(5000, snapshot.records.length + 100) })
+  const samples = []
+  let attempted = 0
+
+  for (const record of candidates) {
+    const searchable = [record.title, record.body, ...(record.tags || [])].filter(Boolean).join(" ")
+    const terms = searchable.match(/[\\p{L}\\p{N}]{3,}/gu) || []
+    const query = terms.sort((a, b) => b.length - a.length)[0]
+    if (!query) continue
+    attempted++
+    const hits = await search.search({
+      query, projectKey: record.projectKey,
+      scope: record.projectKey === "global" ? "global" : "project",
+      type: record.type, status: record.status, limit: 50
+    })
+    if (!hits.some((hit) => hit.id === record.id)) {
+      throw new Error("Target search verification failed for record " + record.id)
+    }
+    samples.push({ recordId: record.id, query })
+    if (samples.length >= 3) break
+  }
+
+  return { ok: attempted === 0 || samples.length > 0, attempted, sampleCount: samples.length, samples }
 }
 
 async function renderMarkdownIndexes(store, root) {
