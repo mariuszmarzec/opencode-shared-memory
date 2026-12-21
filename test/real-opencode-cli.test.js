@@ -74,7 +74,7 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
   // B reads and retains the original conflict version before A changes it.
   const readResult = await runOpenCode(serverB, worktrees.b,
     "SM_E2E:READ:" + pending.id + ":" + pending.version + " SQLite")
-  expectOutput(readResult, "READ_OK")
+  expectOutput(readResult, "READ_OK", serverLogs(serverB))
   assert.ok(mock.requests.some((request) =>
     request.marker?.kind === "READ" &&
     request.toolNames.some((name) => /(^|[_.])conflicts$/.test(name))
@@ -377,9 +377,10 @@ async function runOpenCode(server, cwd, prompt) {
   return result
 }
 
-function expectOutput(result, expected) {
+function expectOutput(result, expected, diagnostics = "") {
   assert.ok((result.stdout + "\n" + result.stderr).includes(expected),
-    "OpenCode did not print " + expected + ".\nSTDOUT:\n" + result.stdout + "\nSTDERR:\n" + result.stderr)
+    "OpenCode did not print " + expected + ".\nSTDOUT:\n" + result.stdout +
+    "\nSTDERR:\n" + result.stderr + "\nSERVER DIAGNOSTICS:\n" + diagnostics)
 }
 
 async function startMockOpenAIProvider() {
