@@ -137,12 +137,15 @@ test("malformed Markdown and duplicate record IDs fail closed during migration i
 })
 
 test("migration resumes an identical partial target, is idempotent and rejects later divergence", async (t) => {
-  const root = await tempDir(t, "shared-memory-resume-")
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-resume-"))
   const source = new MarkdownMemoryStore(new FilesystemStorage(path.join(root, "source")))
   const target = new SqliteMemoryStore(path.join(root, "target.sqlite"))
+  t.after(async () => {
+    await Promise.all([source.close(), target.close()])
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
   await source.initialize()
   await target.initialize()
-  t.after(async () => Promise.all([source.close(), target.close()]))
 
   const records = ["one", "two", "three"].map((suffix) => createRecord({
     id: "resume-" + suffix, type: "constraint", project: "Resume project",
