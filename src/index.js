@@ -224,7 +224,7 @@ export default Plugin.define({
           const project = await projectFor(await getToolState(toolContext));
           const result = await memory.resolveConflict({
             conflictId: input.conflictId, expectedVersion: input.expectedVersion,
-            action: input.action, evidence: "Explicit user command: " + confirmation,
+            action: input.action, evidence: "Explicit user command: " + input.action,
             reason: input.action === "dismissed_false_positive" ? "Dismissed by explicit user command." : undefined
           }, project.key);
           if (result.replayed) {
