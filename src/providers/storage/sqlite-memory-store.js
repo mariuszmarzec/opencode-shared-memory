@@ -1,6 +1,5 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import Database from "better-sqlite3"
 import { MemoryStore } from "./memory-store.js"
 import { parseRecord, serializeRecord, toRecordPayload, hashRecord, parseConflict } from "../../utils/records.js"
 
@@ -15,22 +14,39 @@ export class SqliteMemoryStore extends MemoryStore {
     this.readonly = Boolean(readonly)
     this.provider = "sqlite"
     this.db = null
+    this.isOpen = false
+    this.runtime = "node"
   }
   async initialize() {
+    // OpenCode's server runs plugins in Bun, where better-sqlite3's Node-API
+    // native addon cannot be loaded. Use Bun's built-in SQLite driver there,
+    // while retaining better-sqlite3 for Node-based CLI and test consumers.
+    const isBunRuntime = typeof Bun !== "undefined"
+    const Database = isBunRuntime
+      ? (await import("bun:sqlite")).Database
+      : (await import("better-sqlite3")).default
+    this.runtime = isBunRuntime ? "bun" : "node"
+
     if (this.readonly) {
-      this.db = new Database(this.databasePath, { readonly: true, fileMustExist: true, timeout: this.busyTimeout })
-      this.db.pragma("busy_timeout = " + this.busyTimeout)
+      this.db = new Database(this.databasePath, this.runtime === "bun"
+        ? { readonly: true, create: false, strict: true }
+        : { readonly: true, fileMustExist: true, timeout: this.busyTimeout })
+      this.isOpen = true
+      this.setPragma("busy_timeout = " + this.busyTimeout)
       const requiredTables = ["schema_migrations", "records", "records_fts", "conflicts"]
       const tables = new Set(this.db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").all().map((row) => row.name))
       for (const table of requiredTables) if (!tables.has(table)) throw new Error("SQLite memory database is missing required table: " + table)
       return this.verifyFts5()
     }
     await fs.mkdir(path.dirname(this.databasePath), { recursive: true })
-    this.db = new Database(this.databasePath, { timeout: this.busyTimeout })
-    this.db.pragma("foreign_keys = ON")
-    this.db.pragma("busy_timeout = " + this.busyTimeout)
-    await this.withBusyRetry(() => this.db.pragma("journal_mode = WAL"))
-    this.db.pragma("synchronous = FULL")
+    this.db = new Database(this.databasePath, this.runtime === "bun"
+      ? { create: true, strict: true }
+      : { timeout: this.busyTimeout })
+    this.isOpen = true
+    this.setPragma("foreign_keys = ON")
+    this.setPragma("busy_timeout = " + this.busyTimeout)
+    await this.withBusyRetry(() => this.setPragma("journal_mode = WAL"))
+    this.setPragma("synchronous = FULL")
     await this.withBusyRetry(() => this.db.exec(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version INTEGER PRIMARY KEY,
@@ -124,6 +140,10 @@ export class SqliteMemoryStore extends MemoryStore {
       }
     }
   }
+  setPragma(value) {
+    if (this.runtime === "bun") this.db.run("PRAGMA " + value)
+    else this.db.pragma(value)
+  }
   async verifyFts5() {
     const sqliteVersion = this.db.prepare("SELECT sqlite_version() AS version").get().version
     try {
@@ -133,13 +153,17 @@ export class SqliteMemoryStore extends MemoryStore {
       this.db.exec("DROP TABLE temp.shared_memory_fts5_probe")
       if (!probe) throw new Error("FTS5 probe returned no rows")
     } catch (error) {
-      throw new Error("SQLite FTS5 is unavailable in this runtime; install a supported better-sqlite3 build. " + error.message)
+      throw new Error("SQLite FTS5 is unavailable in this runtime. Check the active SQLite driver build. " + error.message)
     }
     if (!this.readonly) this.rebuildFtsIndex()
     return this.healthCheck({ sqliteVersion })
   }
-  async close() { if (this.db?.open) this.db.close(); this.db = null }
-  ensureOpen() { if (!this.db?.open) throw new Error("SQLite memory store is not open") }
+  async close() {
+    if (this.db && this.isOpen) this.db.close()
+    this.db = null
+    this.isOpen = false
+  }
+  ensureOpen() { if (!this.db || !this.isOpen) throw new Error("SQLite memory store is not open") }
   mapRow(row) {
     if (!row) return null
     const payload = JSON.parse(row.record_json)
@@ -307,7 +331,12 @@ export class SqliteMemoryStore extends MemoryStore {
   async backup(destinationPath) {
     this.ensureOpen()
     await fs.mkdir(path.dirname(path.resolve(destinationPath)), { recursive: true })
-    await this.db.backup(path.resolve(destinationPath))
-    return path.resolve(destinationPath)
+    const target = path.resolve(destinationPath)
+    if (this.runtime === "bun") {
+      await fs.writeFile(target, this.db.serialize())
+    } else {
+      await this.db.backup(target)
+    }
+    return target
   }
 }

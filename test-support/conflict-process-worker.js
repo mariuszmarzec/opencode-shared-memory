@@ -7,6 +7,7 @@ if (!storagePath || !sqlitePath || !workspace) throw new Error("storagePath, sql
 
 const tools = new Map()
 const hooks = new Map()
+let latestUserMessage = null
 const ctx = {
   options: {
     storagePath,
@@ -20,8 +21,11 @@ const ctx = {
   session: {
     get: async () => ({ data: { directory: workspace, agent: "builder" } }),
     hook: async (name, callback) => { hooks.set(name, callback); return { dispose() {} } },
-    context: async () => []
+    context: async () => latestUserMessage
+      ? [{ id: "latest-user-command", type: "user", text: latestUserMessage }]
+      : []
   },
+  permission: { assert: async () => {} },
   tool: {
     transform: async (callback) => callback({
       namespace() {},
@@ -62,8 +66,14 @@ try {
         )
         result = JSON.parse(response.content)
       } else if (request.op === "resolve") {
+        latestUserMessage = typeof request.userMessage === "string" ? request.userMessage : null
         result = await tools.get("resolve_conflict").execute(
-          request.input, { sessionID: "conflict-process-session" }
+          request.input, {
+            sessionID: "conflict-process-session",
+            agent: "builder",
+            messageID: "worker-user-confirmed-tool-message",
+            id: "worker-user-confirmed-tool-call"
+          }
         )
       } else if (request.op === "context") {
         const event = {

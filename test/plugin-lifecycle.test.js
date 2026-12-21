@@ -7,6 +7,9 @@ import pluginDefinition from "../src/index.js"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
+import { createRecord, createConflict } from "../src/utils/records.js"
+import { resolveProject } from "../src/utils/project.js"
+import { MemoryService } from "../src/memory-service.js"
 
 const setupPlugin = pluginDefinition.setup || pluginDefinition.default?.setup
 assert.equal(typeof setupPlugin, "function", "plugin exports a V2 setup definition")
@@ -19,7 +22,8 @@ async function host(t, provider, overrides = {}) {
   const sqlitePath = path.join(root, "memory.sqlite")
   await fs.mkdir(project, { recursive: true })
 
-  const hooks = new Map(), tools = new Map(), logs = []
+  const hooks = new Map(), tools = new Map(), logs = [], permissionCalls = []
+  let permissionBehavior = overrides.permissionBehavior
   const captureWaiters = [], failureWaiters = []
   const waiters = (queue) => new Promise((resolve) => queue.push(resolve))
   const streamState = { value: null, types: [] }
@@ -61,7 +65,13 @@ async function host(t, provider, overrides = {}) {
     session: {
       get: async () => ({ data: { directory: project, agent: "builder" } }),
       hook: async (name, callback) => { hooks.set(name, callback); return { dispose() {} } },
-      context: async () => contextFactory()
+      context: async ({ sessionID } = {}) => contextFactory(sessionID)
+    },
+    permission: {
+      assert: async (input) => {
+        permissionCalls.push(input)
+        if (permissionBehavior) await permissionBehavior(input)
+      }
     },
     tool: {
       transform: async (callback) => callback({
@@ -85,12 +95,13 @@ async function host(t, provider, overrides = {}) {
   }
   const cleanup = await setupPlugin.call(pluginDefinition, ctx)
   return {
-    root, project, storagePath, sqlitePath, ctx, hooks, tools, logs, streamState,
+    root, project, storagePath, sqlitePath, ctx, hooks, tools, logs, streamState, permissionCalls,
     nextCapture: () => waiters(captureWaiters),
     nextFailure: () => waiters(failureWaiters),
     push: (type, data = {}) => eventStream.push({ type, data }),
     setContextFactory: (fn) => { contextFactory = fn },
     setGenerateFactory: (fn) => { generateFactory = fn },
+    setPermissionBehavior: (fn) => { permissionBehavior = fn },
     cleanup
   }
 }
@@ -256,5 +267,239 @@ test("two terminal events are serialized without coalescing; shutdown drains pen
     assert.ok(titles.has("Second snapshot"), provider + " retained second terminal event")
     assert.ok(titles.has("Third snapshot"), provider + " drained pending shutdown capture")
     assert.equal(contextCalls, 3)
+  }
+})
+
+
+async function seedConflict(h, provider) {
+  const identity = await resolveProject(h.project)
+  const store = provider === "sqlite"
+    ? new SqliteMemoryStore(h.sqlitePath)
+    : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+  await store.initialize()
+  const accepted = createRecord({
+    id: "accepted-guard-record",
+    type: "decision",
+    project: identity.name,
+    projectKey: identity.key,
+    title: "Local persistence",
+    status: "accepted",
+    subjectKey: "local-persistence",
+    body: "Use PostgreSQL for local persistence"
+  })
+  const proposed = createRecord({
+    id: "proposed-guard-record",
+    type: "decision",
+    project: identity.name,
+    projectKey: identity.key,
+    title: "Local persistence proposal",
+    status: "proposed",
+    subjectKey: "local-persistence",
+    body: "Replace PostgreSQL with SQLite for local persistence"
+  })
+  const conflict = createConflict({
+    id: "conflict-guard-001",
+    classification: "conflict",
+    acceptedDecisionId: accepted.id,
+    proposedDecisionId: proposed.id,
+    projectKey: identity.key,
+    scope: "project",
+    subjectKey: "local-persistence",
+    explanation: "The proposal explicitly replaces the accepted database choice.",
+    version: 1
+  })
+  try {
+    await store.insertRecord(accepted)
+    await store.insertRecord(proposed)
+    await store.upsertConflict(conflict)
+  } finally {
+    await store.close?.()
+  }
+  return { identity, conflict }
+}
+
+for (const provider of ["markdown", "sqlite"]) {
+  test("conflict resolution requires a matching latest user command and OpenCode permission (" + provider + ")", async (t) => {
+    const h = await host(t, provider, {
+      contextFactory: async () => [{ id: "user-1", type: "user", text: "yes" }]
+    })
+    const { conflict } = await seedConflict(h, provider)
+    const resolve = h.tools.get("resolve_conflict")
+    assert.ok(resolve)
+
+    const toolContext = {
+      sessionID: "approval-session",
+      agent: "builder",
+      messageID: "assistant-tool-message",
+      id: "tool-call-1"
+    }
+    const input = {
+      conflictId: conflict.id,
+      expectedVersion: conflict.version,
+      action: "proposal_approved"
+    }
+
+    const ambiguous = await resolve.execute(input, toolContext)
+    assert.match(ambiguous.content, /No changes made/)
+    assert.equal(h.permissionCalls.length, 0,
+      "a generic yes must not even reach the permission prompt")
+
+    h.setContextFactory(async () => [{
+      id: "user-2",
+      type: "user",
+      text: "approve conflict " + conflict.id
+    }])
+    h.setPermissionBehavior(async () => { throw new Error("synthetic user permission denial") })
+    await assert.rejects(resolve.execute(input, toolContext), /synthetic user permission denial/)
+    assert.equal(h.permissionCalls.length, 1)
+    assert.equal(h.permissionCalls[0].sessionID, toolContext.sessionID)
+    assert.equal(h.permissionCalls[0].action, "memory.resolve_conflict")
+    assert.deepEqual(h.permissionCalls[0].resources, [conflict.id])
+    assert.deepEqual(h.permissionCalls[0].source, {
+      type: "tool", messageID: toolContext.messageID, id: toolContext.id
+    })
+
+    h.setPermissionBehavior(undefined)
+    const approved = await resolve.execute(input, toolContext)
+    assert.match(approved.content, /Conflict resolved: proposal_approved/)
+    assert.equal(h.permissionCalls.length, 2)
+
+    const records = await persistedRecords(h, provider)
+    const accepted = records.find((record) => record.id === "accepted-guard-record")
+    const proposed = records.find((record) => record.id === "proposed-guard-record")
+    assert.equal(accepted.status, "superseded")
+    assert.equal(proposed.status, "accepted")
+    assert.equal(proposed.approvalEvidence.actor, "user")
+    assert.equal(proposed.approvalEvidence.targetId, conflict.id)
+    assert.match(proposed.approvalEvidence.rationale, /proposal_approved/)
+    assert.equal(proposed.approvalEvidence.rationale.includes(conflict.id), false,
+      "the conflict ID is kept in targetId, not duplicated in free-text evidence")
+    await h.cleanup()
+  })
+}
+
+
+for (const provider of ["markdown", "sqlite"]) {
+  test("unresolved conflict warning is injected for relevant retrieved memory (" + provider + ")", async (t) => {
+    const h = await host(t, provider, {
+      options: { context: { injectProjectIndex: true, injectGlobalIndex: false, autoRetrieveResults: 4, maxIndexChars: 2400 } }
+    })
+    const { conflict } = await seedConflict(h, provider)
+    const event = {
+      sessionID: "conflict-context-" + provider,
+      messages: [{ role: "user", text: "PostgreSQL" }],
+      system: []
+    }
+    await h.hooks.get("context")(event)
+    const injected = event.system.map((item) => item.text).join("\\n")
+    assert.match(injected, /WARNING: conflict/)
+    assert.match(injected, new RegExp(conflict.id))
+    assert.match(injected, /remains authoritative/)
+    assert.match(injected, /is not approved/)
+    assert.ok(injected.length <= 2400, "conflict context must respect maxIndexChars")
+    await h.cleanup()
+  })
+
+  for (const failureMode of ["provider error", "malformed output", "timeout"]) {
+    test("failed LLM extraction remains retryable (" + provider + ", " + failureMode + ")", { timeout: 10000 }, async (t) => {
+      let calls = 0
+      const validOutput = JSON.stringify({
+        summary: "",
+        decisions: [],
+        constraints: [{
+          title: "Retry after " + failureMode,
+          detail: "The LLM failure must not mark this capture as saved; retry-token remains durable.",
+          tags: ["retry"]
+        }],
+        discoveries: [],
+        unresolved: [],
+        rejectedApproaches: []
+      })
+      const h = await host(t, provider, {
+        options: { llm: { providerID: "synthetic-provider", modelID: "synthetic-model", timeoutMs: 30 } },
+        generateFactory: async () => {
+          calls++
+          if (calls === 1) {
+            if (failureMode === "provider error") throw new Error("synthetic LLM transport failure")
+            if (failureMode === "malformed output") return { text: "not valid JSON" }
+            return new Promise(() => {})
+          }
+          return { text: validOutput }
+        }
+      })
+
+      h.push("session.created", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await h.streamState.value.waitConsumed(1)
+      const failed = h.nextFailure()
+      h.push("session.execution.succeeded", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await h.streamState.value.waitConsumed(2)
+      const failure = await failed
+      assert.equal(calls, 1)
+      const expectedFailure = failureMode === "provider error"
+        ? /synthetic LLM transport failure/
+        : failureMode === "malformed output"
+          ? /Memory extraction did not return a JSON object/
+          : /Memory LLM timed out/
+      assert.match(failure.message, expectedFailure)
+      assert.equal((await persistedRecords(h, provider)).length, 0,
+        "an extraction failure must not write or acknowledge a memory record")
+
+      const finished = h.nextCapture()
+      h.push("session.execution.succeeded", { sessionID: "llm-retry-" + provider + "-" + failureMode })
+      await finished
+      const records = await persistedRecords(h, provider)
+      assert.equal(calls, 2)
+      assert.equal(records.length, 1)
+      assert.match(records[0].body, /retry-token/)
+      await h.cleanup()
+    })
+  }
+}
+
+
+test("retention cleanup runs after the accepted terminal capture for each storage provider", { timeout: 15000 }, async (t) => {
+  for (const provider of ["markdown", "sqlite"]) {
+    const h = await host(t, provider)
+    const originalCleanup = MemoryService.prototype.cleanupExpired
+    const order = []
+    let markCleanupStarted, releaseCleanup
+    const cleanupStarted = new Promise((resolve) => { markCleanupStarted = resolve })
+    const cleanupGate = new Promise((resolve) => { releaseCleanup = resolve })
+    const originalLog = h.ctx.app.log.bind(h.ctx.app)
+
+    MemoryService.prototype.cleanupExpired = async function () {
+      order.push("cleanup-started")
+      markCleanupStarted()
+      await cleanupGate
+      return { removed: [], rescheduled: [] }
+    }
+    h.ctx.app.log = async ({ body }) => {
+      if (body.message === "Memory capture finished") order.push("capture-finished")
+      return originalLog({ body })
+    }
+
+    try {
+      h.push("session.created", { sessionID: "cleanup-order-" + provider })
+      await h.streamState.value.waitConsumed(1)
+      const capture = h.nextCapture()
+      h.push("session.execution.succeeded", { sessionID: "cleanup-order-" + provider })
+      await capture
+      let timeout
+      try {
+        await Promise.race([
+          cleanupStarted,
+          new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("cleanup did not start after capture")), 5000) })
+        ])
+      } finally {
+        clearTimeout(timeout)
+      }
+      assert.deepEqual(order.slice(0, 2), ["capture-finished", "cleanup-started"],
+        provider + " cleanup must not acquire the shared storage lock ahead of the terminal capture")
+      assert.equal((await persistedRecords(h, provider)).length, 1)
+    } finally {
+      releaseCleanup()
+      await h.cleanup()
+      MemoryService.prototype.cleanupExpired = originalCleanup
+    }
   }
 })

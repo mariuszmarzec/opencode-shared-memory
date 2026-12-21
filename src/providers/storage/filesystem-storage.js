@@ -9,7 +9,21 @@ export class FilesystemStorage extends StorageProvider {
   async ensure(){await fs.mkdir(this.root,{recursive:true})}
   async ensureDirectory(relative){await fs.mkdir(this.resolve(relative),{recursive:true})}
   async read(relative){try{return await fs.readFile(this.resolve(relative),"utf8")}catch(e){if(e.code==="ENOENT")return null;throw e}}
-  async write(relative,content){const target=this.resolve(relative);await fs.mkdir(path.dirname(target),{recursive:true});const temp=target+"."+process.pid+"."+randomUUID()+".tmp";await fs.writeFile(temp,String(content),{encoding:"utf8",mode:0o600,flag:"wx"});await fs.rename(temp,target);return target}
+  async write(relative, content) {
+    const target = this.resolve(relative)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    const temp = target + "." + process.pid + "." + randomUUID() + ".tmp"
+    await fs.writeFile(temp, String(content), { encoding: "utf8", mode: 0o600, flag: "wx" })
+    try {
+      await fs.rename(temp, target)
+      return target
+    } catch (error) {
+      // A failed atomic replace must preserve the previous canonical file and
+      // must not accumulate orphaned temp files on subsequent capture retries.
+      await fs.unlink(temp).catch(() => {})
+      throw error
+    }
+  }
   async list(relative=""){const dir=this.resolve(relative);let entries;try{entries=await fs.readdir(dir,{withFileTypes:true})}catch(e){if(e.code==="ENOENT")return[];throw e}const out=[];for(const entry of entries){const item=path.posix.join(relative.split(path.sep).join(path.posix.sep),entry.name);if(entry.isDirectory())out.push(...await this.list(item));else if(entry.isFile())out.push(item)}return out}
   async remove(relative){try{await fs.unlink(this.resolve(relative));return true}catch(e){if(e.code==="ENOENT")return false;throw e}}
   async withLock(name,fn,{staleAfterMs=30000,waitMs=5000}={}){

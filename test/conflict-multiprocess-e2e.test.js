@@ -169,8 +169,9 @@ test("independent plugin processes reject stale choices, replay identical approv
     op: "resolve",
     input: {
       conflictId: pending.id, expectedVersion: observed.version,
-      action: "proposal_approved", evidence: "Approve SQLite as the local persistence replacement"
-    }
+      action: "proposal_approved"
+    },
+    userMessage: "approve conflict " + pending.id
   })
   assert.match(approval.content, /Conflict resolved: proposal_approved/)
 
@@ -179,8 +180,9 @@ test("independent plugin processes reject stale choices, replay identical approv
     op: "resolve",
     input: {
       conflictId: pending.id, expectedVersion: observed.version,
-      action: "proposal_approved", evidence: "Retry the same SQLite approval from process B"
-    }
+      action: "proposal_approved"
+    },
+    userMessage: "approve conflict " + pending.id
   })
   assert.match(replay.content, /Idempotent replay; no changes were written/)
 
@@ -189,8 +191,9 @@ test("independent plugin processes reject stale choices, replay identical approv
     op: "resolve",
     input: {
       conflictId: pending.id, expectedVersion: observed.version,
-      action: "kept_existing", evidence: "Keep PostgreSQL rather than SQLite"
-    }
+      action: "kept_existing"
+    },
+    userMessage: "keep conflict " + pending.id
   })
   assert.match(staleChoice.content, /no mutation was performed/i)
   assert.match(staleChoice.content, /proposal_approved/)
