@@ -294,13 +294,18 @@ export default Plugin.define({
             const state = stateFor(data.sessionID);
             if (typeof data.text === "string" && data.text.trim()) state.assistantText.push(data.text);
           } else if (TERMINAL.includes(event.type)) {
-            void queuePersist(data.sessionID, event.type).catch((error) =>
+            const captureTask = queuePersist(data.sessionID, event.type);
+            void captureTask.catch((error) =>
               log("error", "Memory capture failed; next eligible terminal event may retry", { message: error.message })
             );
             const now = Date.now();
             if (now - lastCleanup > options.retention.cleanupIntervalHours * 3600000) {
               lastCleanup = now;
-              void tasks.track(memory.cleanupExpired()).catch((error) => log("warn", "Retention cleanup failed", { message: error.message }));
+              // Cleanup shares the canonical storage lock with capture. Schedule it
+              // after this terminal snapshot settles so housekeeping cannot acquire
+              // the lock ahead of a capture that was already accepted by the host.
+              const cleanupTask = captureTask.catch(() => {}).then(() => memory.cleanupExpired());
+              void tasks.track(cleanupTask).catch((error) => log("warn", "Retention cleanup failed", { message: error.message }));
             }
           }
         }
