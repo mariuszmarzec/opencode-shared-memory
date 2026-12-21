@@ -13,7 +13,7 @@ The test/real-opencode-cli.test.js test launches the actual OpenCode V2 CLI. It 
 - The first resolution timestamp and approval evidence remain unchanged after replay.
 - After both servers stop, a fresh OpenCode server loads the plugin and receives the accepted decision through the real context hook.
 
-The model provider is a local, deterministic OpenAI-compatible HTTP server implemented inside the test. It returns scripted tool calls based on test prompts. It does not call an external model, require an API key, or incur model charges. OpenCode itself still performs plugin loading, tool registration, tool execution, session orchestration, and context-hook dispatch.
+The model provider is a local, deterministic OpenAI-compatible HTTP server implemented inside the test. It returns scripted tool calls based on test prompts. It does not call an external model, require an API key, or incur model charges. OpenCode itself still performs plugin loading, tool registration, tool execution, session orchestration, and context-hook dispatch. Because OpenCode V2 executes plugins in Bun, the same run also exercises the plugin's `bun:sqlite` driver rather than the Node-only `better-sqlite3` adapter.
 
 ## Run locally
 
