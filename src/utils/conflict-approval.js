@@ -4,7 +4,7 @@ const VERBS = {
   dismissed_false_positive: "dismiss|reject|ignore|odrzuć|odrzucam|zignoruj"
 }
 
-const ANY_COMMAND = /(?:approve|accept|keep|retain|leave|dismiss|reject|ignore|zatwierdzam|zatwierdź|zaakceptuj|zostaw|zostawiam|utrzymaj|odrzuć|odrzucam|zignoruj)\s+(?:(?:the|ten)\s+)?(?:conflict|konflikt)\s+([a-z0-9._-]+)/giu
+const ANY_COMMAND = /(?:approve|accept|keep|retain|leave|dismiss|reject|ignore|zatwierdzam|zatwierdź|zaakceptuj|zostaw|zostawiam|utrzymaj|odrzuć|odrzucam|zignoruj)\s+(?:(?:the|ten)\s+)?(?:conflict|konflikt)\s+([a-z0-9]+(?:[._-][a-z0-9]+)*)/giu
 
 export function explicitResolutionCommand(message, conflictId, action) {
   if (typeof message !== "string" || !conflictId || !VERBS[action]) return null
