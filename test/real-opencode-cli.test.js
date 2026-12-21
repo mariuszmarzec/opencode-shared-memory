@@ -248,7 +248,7 @@ async function startOpenCodeServer(name, cwd, root, common) {
   await fs.mkdir(configDir, { recursive: true })
   await fs.writeFile(path.join(configDir, "opencode.json"), env.OPENCODE_E2E_CONFIG, { mode: 0o600 })
   delete env.OPENCODE_E2E_CONFIG
-  const child = spawn(opencode, ["--print-logs", "--log-level", "DEBUG", "serve", "--hostname", "127.0.0.1", "--port", String(port)], {
+  const child = spawn(opencode, ["--print-logs", "--log-level", "debug", "serve", "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd,
     env,
     stdio: ["ignore", "pipe", "pipe"]
@@ -360,7 +360,7 @@ async function waitForServer(server) {
 
 async function runOpenCode(server, cwd, prompt) {
   const result = await runCommand(opencode, [
-    "--print-logs", "--log-level", "DEBUG",
+    "--print-logs", "--log-level", "debug",
     "run",
     "--server", server.url,
     "--model", "e2e/mock",
