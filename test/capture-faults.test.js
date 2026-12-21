@@ -98,7 +98,7 @@ test("atomic rename failure preserves canonical memory, removes temp files and r
   const originalRename = fs.rename
   let failOnce = true
   fs.rename = async (source, target) => {
-    if (failOnce && String(target).replace(/\\\\/g, "/").includes("/decisions/")) {
+    if (failOnce && String(target).split(path.sep).join("/").includes("/decisions/")) {
       failOnce = false
       throw new Error("simulated atomic rename failure")
     }
