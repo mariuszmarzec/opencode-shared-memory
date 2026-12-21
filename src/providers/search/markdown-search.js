@@ -16,7 +16,7 @@ export class MarkdownSearchProvider extends SearchProvider {
       const content = await this.storage.read(file); if (!content) continue
       const record = parseRecord(content, file); if (!record || record.visibility !== "shared") continue
       if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) continue
-      if (scope === "project" && record.projectKey && record.projectKey !== projectKey) continue
+      if (scope === "project" && record.projectKey && record.projectKey !== projectKey && record.projectKey !== "global") continue
       if (scope === "global" && record.projectKey !== "global") continue
       if (type && record.type !== type) continue
       if (status && record.status !== status) continue
