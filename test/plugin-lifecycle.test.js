@@ -7,6 +7,8 @@ import pluginDefinition from "../src/index.js"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-store.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
+import { createRecord, createConflict } from "../src/utils/records.js"
+import { resolveProject } from "../src/utils/project.js"
 
 const setupPlugin = pluginDefinition.setup || pluginDefinition.default?.setup
 assert.equal(typeof setupPlugin, "function", "plugin exports a V2 setup definition")
@@ -19,7 +21,8 @@ async function host(t, provider, overrides = {}) {
   const sqlitePath = path.join(root, "memory.sqlite")
   await fs.mkdir(project, { recursive: true })
 
-  const hooks = new Map(), tools = new Map(), logs = []
+  const hooks = new Map(), tools = new Map(), logs = [], permissionCalls = []
+  let permissionBehavior = overrides.permissionBehavior
   const captureWaiters = [], failureWaiters = []
   const waiters = (queue) => new Promise((resolve) => queue.push(resolve))
   const streamState = { value: null, types: [] }
@@ -61,7 +64,13 @@ async function host(t, provider, overrides = {}) {
     session: {
       get: async () => ({ data: { directory: project, agent: "builder" } }),
       hook: async (name, callback) => { hooks.set(name, callback); return { dispose() {} } },
-      context: async () => contextFactory()
+      context: async ({ sessionID } = {}) => contextFactory(sessionID)
+    },
+    permission: {
+      assert: async (input) => {
+        permissionCalls.push(input)
+        if (permissionBehavior) await permissionBehavior(input)
+      }
     },
     tool: {
       transform: async (callback) => callback({
@@ -85,12 +94,13 @@ async function host(t, provider, overrides = {}) {
   }
   const cleanup = await setupPlugin.call(pluginDefinition, ctx)
   return {
-    root, project, storagePath, sqlitePath, ctx, hooks, tools, logs, streamState,
+    root, project, storagePath, sqlitePath, ctx, hooks, tools, logs, streamState, permissionCalls,
     nextCapture: () => waiters(captureWaiters),
     nextFailure: () => waiters(failureWaiters),
     push: (type, data = {}) => eventStream.push({ type, data }),
     setContextFactory: (fn) => { contextFactory = fn },
     setGenerateFactory: (fn) => { generateFactory = fn },
+    setPermissionBehavior: (fn) => { permissionBehavior = fn },
     cleanup
   }
 }
@@ -258,3 +268,108 @@ test("two terminal events are serialized without coalescing; shutdown drains pen
     assert.equal(contextCalls, 3)
   }
 })
+
+
+async function seedConflict(h, provider) {
+  const identity = await resolveProject(h.project)
+  const store = provider === "sqlite"
+    ? new SqliteMemoryStore(h.sqlitePath)
+    : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+  await store.initialize()
+  const accepted = createRecord({
+    id: "accepted-guard-record",
+    type: "decision",
+    project: identity.name,
+    projectKey: identity.key,
+    title: "Local persistence",
+    status: "accepted",
+    subjectKey: "local-persistence",
+    body: "Use PostgreSQL for local persistence"
+  })
+  const proposed = createRecord({
+    id: "proposed-guard-record",
+    type: "decision",
+    project: identity.name,
+    projectKey: identity.key,
+    title: "Local persistence proposal",
+    status: "proposed",
+    subjectKey: "local-persistence",
+    body: "Replace PostgreSQL with SQLite for local persistence"
+  })
+  const conflict = createConflict({
+    id: "conflict-guard-001",
+    classification: "conflict",
+    acceptedDecisionId: accepted.id,
+    proposedDecisionId: proposed.id,
+    projectKey: identity.key,
+    scope: "project",
+    subjectKey: "local-persistence",
+    explanation: "The proposal explicitly replaces the accepted database choice.",
+    version: 1
+  })
+  try {
+    await store.insertRecord(accepted)
+    await store.insertRecord(proposed)
+    await store.upsertConflict(conflict)
+  } finally {
+    await store.close?.()
+  }
+  return { identity, conflict }
+}
+
+for (const provider of ["markdown", "sqlite"]) {
+  test("conflict resolution requires a matching latest user command and OpenCode permission (" + provider + ")", async (t) => {
+    const h = await host(t, provider, {
+      contextFactory: async () => [{ id: "user-1", type: "user", text: "yes" }]
+    })
+    const { conflict } = await seedConflict(h, provider)
+    const resolve = h.tools.get("resolve_conflict")
+    assert.ok(resolve)
+
+    const toolContext = {
+      sessionID: "approval-session",
+      agent: "builder",
+      messageID: "assistant-tool-message",
+      id: "tool-call-1"
+    }
+    const input = {
+      conflictId: conflict.id,
+      expectedVersion: conflict.version,
+      action: "proposal_approved"
+    }
+
+    const ambiguous = await resolve.execute(input, toolContext)
+    assert.match(ambiguous.content, /No changes made/)
+    assert.equal(h.permissionCalls.length, 0,
+      "a generic yes must not even reach the permission prompt")
+
+    h.setContextFactory(async () => [{
+      id: "user-2",
+      type: "user",
+      text: "approve conflict " + conflict.id
+    }])
+    h.setPermissionBehavior(async () => { throw new Error("synthetic user permission denial") })
+    await assert.rejects(resolve.execute(input, toolContext), /synthetic user permission denial/)
+    assert.equal(h.permissionCalls.length, 1)
+    assert.equal(h.permissionCalls[0].sessionID, toolContext.sessionID)
+    assert.equal(h.permissionCalls[0].action, "memory.resolve_conflict")
+    assert.deepEqual(h.permissionCalls[0].resources, [conflict.id])
+    assert.deepEqual(h.permissionCalls[0].source, {
+      type: "tool", messageID: toolContext.messageID, id: toolContext.id
+    })
+
+    h.setPermissionBehavior(undefined)
+    const approved = await resolve.execute(input, toolContext)
+    assert.match(approved.content, /Conflict resolved: proposal_approved/)
+    assert.equal(h.permissionCalls.length, 2)
+
+    const records = await persistedRecords(h, provider)
+    const accepted = records.find((record) => record.id === "accepted-guard-record")
+    const proposed = records.find((record) => record.id === "proposed-guard-record")
+    assert.equal(accepted.status, "superseded")
+    assert.equal(proposed.status, "accepted")
+    assert.equal(proposed.approvalEvidence.actor, "user")
+    assert.equal(proposed.approvalEvidence.targetId, conflict.id)
+    assert.match(proposed.approvalEvidence.rationale, /proposal_approved conflict/)
+  })
+}
