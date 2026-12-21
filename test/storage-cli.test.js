@@ -194,6 +194,21 @@ function fxConfigPrivacy() {
   return { excludeAgents: ["manul", "private-agent"], privateMarkerFiles: [".private-memory"] }
 }
 
+test("storage CLI refuses a stale same-provider store path", async (t) => {
+  const fx = await fixture(t)
+  const storage = new FilesystemStorage(fx.storagePath)
+  await storage.write(".storage-mode.json", JSON.stringify({
+    schema_version: 1, provider: "markdown",
+    storePath: path.join(fx.root, "different-markdown-store")
+  }))
+  const before = await fs.readFile(fx.configPath, "utf8")
+  const output = ioCapture()
+  const result = await runCli(["storage", "switch", "--to", "sqlite", "--dry-run", "--config", fx.configPath], output.io)
+  assert.equal(result, 1)
+  assert.match(output.errors.join("\n"), /Storage mode marker points to/)
+  assert.equal(await fs.readFile(fx.configPath, "utf8"), before)
+})
+
 test("storage CLI verifies an already-migrated target before activating it", { timeout: 30000 }, async (t) => {
   const fx = await fixture(t)
   const options = await configOptions(fx.configPath)
