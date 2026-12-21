@@ -224,10 +224,10 @@ export class MemoryService {
     catch (error) { this.logger("warn", "Global index projection failed", { message: error.message }) }
   }
 
-  async search({ query, projectKey, scope = "project", limit } = {}) {
+  async search({ query, projectKey, scope = "project", limit, type = null, status = null } = {}) {
     await this.assertActiveStore()
     await this.detectAndPersistConflicts(projectKey)
-    const hits = await this.searchProvider.search({ query, projectKey, scope, limit: limit || this.options.search.maxResults })
+    const hits = await this.searchProvider.search({ query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status })
     const conflicts = await this.listConflicts(projectKey)
     for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))
