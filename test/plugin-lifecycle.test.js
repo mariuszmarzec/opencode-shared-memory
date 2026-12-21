@@ -484,10 +484,15 @@ test("retention cleanup runs after the accepted terminal capture for each storag
       const capture = h.nextCapture()
       h.push("session.execution.succeeded", { sessionID: "cleanup-order-" + provider })
       await capture
-      await Promise.race([
-        cleanupStarted,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("cleanup did not start after capture")), 5000))
-      ])
+      let timeout
+      try {
+        await Promise.race([
+          cleanupStarted,
+          new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("cleanup did not start after capture")), 5000) })
+        ])
+      } finally {
+        clearTimeout(timeout)
+      }
       assert.deepEqual(order.slice(0, 2), ["capture-finished", "cleanup-started"],
         provider + " cleanup must not acquire the shared storage lock ahead of the terminal capture")
       assert.equal((await persistedRecords(h, provider)).length, 1)
