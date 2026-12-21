@@ -136,10 +136,16 @@ export default Plugin.define({
       editor.namespace({ name: "memory", description: "Search, read and explicitly resolve shared project memory." });
       editor.add({
         name: "search",
-        description: "Search project decisions and constraints before changing existing behavior.",
+        description: "Search project decisions and constraints before changing existing behavior. Optional type/status filters narrow the results.",
         input: {
           type: "object",
-          properties: { query: { type: "string", minLength: 2 }, scope: { type: "string", enum: ["project", "all", "global"] }, limit: { type: "integer", minimum: 1, maximum: 20 } },
+          properties: {
+            query: { type: "string", minLength: 2 },
+            scope: { type: "string", enum: ["project", "all", "global"] },
+            limit: { type: "integer", minimum: 1, maximum: 20 },
+            type: { type: "string", minLength: 2 },
+            status: { type: "string", minLength: 2 }
+          },
           required: ["query"], additionalProperties: false
         },
         options: { namespace: "memory", codemode: false },
