@@ -57,6 +57,10 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.deepEqual(new Set(projectRows.map((row) => row.id)), new Set([record.id, global.id, expired.id, privateRecord.id]))
     assert.equal((await store.listRecords({ projectKey: "project-a", status: "accepted", includeExpired: true, visibility: null })).length, 1)
     assert.equal((await store.listRecords({ projectKey: "project-a", visibility: "private", includeExpired: true })).length, 1)
+    assert.deepEqual(
+      (await store.listRecords({ scope: "global", includeExpired: true, visibility: null })).map((row) => row.id),
+      [global.id]
+    )
 
     const changed = {
       ...record, title: "Updated accepted decision", body: "Updated transaction-safe content.",
