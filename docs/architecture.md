@@ -55,6 +55,12 @@ The switch flow backs up the source store and config, migrates into a determinis
 
 ## SQLite driver decision
 
-The package retains Node `>=20` and pins `better-sqlite3@12.9.0` exactly. Node's built-in `node:sqlite` is unavailable on Node 20; the newer `better-sqlite3` major line has a higher runtime floor. The pinned release is used to preserve the existing Node 20/22 matrix. Because it is a native binding, CI installs dependencies with scripts disabled, then explicitly rebuilds only `better-sqlite3` and verifies the FTS5 extension on Ubuntu, macOS and Windows. Adapter initialization executes a real temporary FTS5 virtual-table create/insert/query probe and fails with an actionable diagnostic if it is unavailable.
+`SqliteMemoryStore` selects its driver from the active JavaScript runtime while keeping one SQL schema and one store contract:
 
-References: [Node.js SQLite API](https://nodejs.org/api/sqlite.html), [better-sqlite3 releases](https://github.com/WiseLibs/better-sqlite3/releases), [SQLite FTS5](https://www.sqlite.org/fts5.html), [SQLite transactions](https://www.sqlite.org/lang_transaction.html).
+- OpenCode V2 runs plugins in Bun, so the plugin uses Bun's built-in `bun:sqlite` driver. This avoids loading a Node-API native addon inside Bun.
+- Node-based CLI commands, scripts and tests use the pinned `better-sqlite3@12.9.0` dependency. The package retains Node `>=20`; this release preserves the existing Node 20/22 matrix.
+- Both drivers execute the same canonical record, conflict, WAL, transaction and FTS5 operations. The real OpenCode CLI E2E verifies the Bun path; the existing Node test matrix verifies the better-sqlite3 path.
+
+Because `better-sqlite3` is a native binding, Node CI installs dependencies with scripts disabled, then explicitly rebuilds only `better-sqlite3` and verifies the FTS5 extension on Ubuntu, macOS and Windows. Both runtime paths execute a real temporary FTS5 virtual-table create/insert/query probe and fail with an actionable diagnostic if FTS5 is unavailable.
+
+References: [Bun SQLite API](https://bun.sh/docs/runtime/sqlite), [Node.js SQLite API](https://nodejs.org/api/sqlite.html), [better-sqlite3 releases](https://github.com/WiseLibs/better-sqlite3/releases), [SQLite FTS5](https://www.sqlite.org/fts5.html), [SQLite transactions](https://www.sqlite.org/lang_transaction.html).
