@@ -259,7 +259,7 @@ async function verifySearchPath(provider, root, store, snapshot) {
 
   for (const record of candidates) {
     const searchable = [record.title, record.body, ...(record.tags || [])].filter(Boolean).join(" ")
-    const terms = searchable.match(/[\\p{L}\\p{N}]{3,}/gu) || []
+    const terms = searchable.match(/[\p{L}\p{N}]{3,}/gu) || []
     const query = terms.sort((a, b) => b.length - a.length)[0]
     if (!query) continue
     attempted++
