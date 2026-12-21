@@ -33,7 +33,7 @@ A destination containing records or conflicts is not merged or overwritten. It i
 
 ## Apply sequence
 
-An applied switch runs under the same cross-process `storage-writes` lock used by the plugin. Plugin initialization and writes use this lock; another active writer prevents the switch from proceeding until the lock is acquired. A process using the old provider also checks the storage mode marker and refuses stale-store operations after activation.
+An applied switch runs under the same cross-process `storage-writes` lock used by the plugin. Plugin initialization and writes use this lock; another active writer prevents the switch from proceeding until the lock is acquired. A process checks both the provider and the canonical store path in the storage mode marker. This also blocks an old SQLite process from resuming writes to a previous database file after a later SQLite activation. Legacy provider-only markers are upgraded with the active path on initialization.
 
 The CLI then:
 
