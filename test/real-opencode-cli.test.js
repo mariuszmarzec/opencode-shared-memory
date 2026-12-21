@@ -22,7 +22,7 @@ const opencode = process.env.OPENCODE_BIN || "opencode"
 const versionCheck = spawnSync(opencode, ["--version"], { encoding: "utf8", timeout: 15000 })
 const cliAvailable = versionCheck.status === 0
 
-const APPROVAL_EVIDENCE = "I explicitly approve SQLite as the local persistence replacement."
+const APPROVAL_EVIDENCE = "Explicit user command: proposal_approved"
 const REPLAY_EVIDENCE = "Second independent OpenCode process replaying the same approval."
 const STALE_EVIDENCE = "Attempt to keep PostgreSQL after the SQLite approval."
 const APPROVED_DECISION = "Replace PostgreSQL with SQLite for local persistence"
