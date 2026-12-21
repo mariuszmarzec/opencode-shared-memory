@@ -381,7 +381,7 @@ for (const provider of ["markdown", "sqlite"]) {
 for (const provider of ["markdown", "sqlite"]) {
   test("unresolved conflict warning is injected for relevant retrieved memory (" + provider + ")", async (t) => {
     const h = await host(t, provider, {
-      options: { context: { maxIndexChars: 2400 } }
+      options: { context: { injectProjectIndex: true, injectGlobalIndex: false, autoRetrieveResults: 4, maxIndexChars: 2400 } }
     })
     const { conflict } = await seedConflict(h, provider)
     const event = {
@@ -415,7 +415,7 @@ for (const provider of ["markdown", "sqlite"]) {
         rejectedApproaches: []
       })
       const h = await host(t, provider, {
-        options: { llm: { timeoutMs: 30 } },
+        options: { llm: { providerID: "synthetic-provider", modelID: "synthetic-model", timeoutMs: 30 } },
         generateFactory: async () => {
           calls++
           if (calls === 1) {
