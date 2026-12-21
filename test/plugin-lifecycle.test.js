@@ -434,7 +434,12 @@ for (const provider of ["markdown", "sqlite"]) {
       await h.streamState.value.waitConsumed(2)
       const failure = await failed
       assert.equal(calls, 1)
-      assert.match(failure.message, /Memory capture failed/)
+      const expectedFailure = failureMode === "provider error"
+        ? /synthetic LLM transport failure/
+        : failureMode === "malformed output"
+          ? /Memory extraction did not return a JSON object/
+          : /Memory LLM timed out/
+      assert.match(failure.message, expectedFailure)
       assert.equal((await persistedRecords(h, provider)).length, 0,
         "an extraction failure must not write or acknowledge a memory record")
 
