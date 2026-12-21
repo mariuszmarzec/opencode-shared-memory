@@ -9,6 +9,7 @@ import { MarkdownMemoryStore } from "../src/providers/storage/markdown-memory-st
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
 import { createRecord, createConflict } from "../src/utils/records.js"
 import { resolveProject } from "../src/utils/project.js"
+import { MemoryService } from "../src/memory-service.js"
 
 const setupPlugin = pluginDefinition.setup || pluginDefinition.default?.setup
 assert.equal(typeof setupPlugin, "function", "plugin exports a V2 setup definition")
@@ -454,3 +455,46 @@ for (const provider of ["markdown", "sqlite"]) {
     })
   }
 }
+
+
+test("retention cleanup runs after the accepted terminal capture for each storage provider", { timeout: 15000 }, async (t) => {
+  for (const provider of ["markdown", "sqlite"]) {
+    const h = await host(t, provider)
+    const originalCleanup = MemoryService.prototype.cleanupExpired
+    const order = []
+    let markCleanupStarted, releaseCleanup
+    const cleanupStarted = new Promise((resolve) => { markCleanupStarted = resolve })
+    const cleanupGate = new Promise((resolve) => { releaseCleanup = resolve })
+    const originalLog = h.ctx.app.log.bind(h.ctx.app)
+
+    MemoryService.prototype.cleanupExpired = async function () {
+      order.push("cleanup-started")
+      markCleanupStarted()
+      await cleanupGate
+      return { removed: [], rescheduled: [] }
+    }
+    h.ctx.app.log = async ({ body }) => {
+      if (body.message === "Memory capture finished") order.push("capture-finished")
+      return originalLog({ body })
+    }
+
+    try {
+      h.push("session.created", { sessionID: "cleanup-order-" + provider })
+      await h.streamState.value.waitConsumed(1)
+      const capture = h.nextCapture()
+      h.push("session.execution.succeeded", { sessionID: "cleanup-order-" + provider })
+      await capture
+      await Promise.race([
+        cleanupStarted,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("cleanup did not start after capture")), 5000))
+      ])
+      assert.deepEqual(order.slice(0, 2), ["capture-finished", "cleanup-started"],
+        provider + " cleanup must not acquire the shared storage lock ahead of the terminal capture")
+      assert.equal((await persistedRecords(h, provider)).length, 1)
+    } finally {
+      releaseCleanup()
+      await h.cleanup()
+      MemoryService.prototype.cleanupExpired = originalCleanup
+    }
+  }
+})
