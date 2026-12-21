@@ -102,6 +102,34 @@ for (const provider of ["markdown", "sqlite"]) {
     assert.equal(current.supersedes, superseded.id)
     assert.equal(current.approvalEvidence.action, "proposal_approved")
 
+    const stateAfterApproval = await service.readConflict(approvalConflict.id, project.key);
+    const replayed = await service.resolveConflict({
+      conflictId: approvalConflict.id, expectedVersion: approvalConflict.version,
+      action: "proposal_approved", evidence: "Retry the same SQLite replacement approval"
+    }, project.key);
+    assert.equal(replayed.resolved, true);
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.noOp, true);
+    assert.equal(replayed.conflict.resolution.evidence, "Approve the replacement with SQLite");
+    assert.equal(replayed.conflict.resolution.timestamp, stateAfterApproval.resolution.timestamp);
+
+    const staleDifferentChoice = await service.resolveConflict({
+      conflictId: approvalConflict.id, expectedVersion: approvalConflict.version,
+      action: "kept_existing", evidence: "Keep PostgreSQL instead of SQLite"
+    }, project.key);
+    assert.equal(staleDifferentChoice.resolved, false);
+    assert.equal(staleDifferentChoice.stale, true);
+    assert.equal(staleDifferentChoice.conflict.status, "resolved");
+    assert.equal(staleDifferentChoice.conflict.resolution.action, "proposal_approved");
+    assert.equal(staleDifferentChoice.conflict.accepted.status, "superseded");
+    assert.equal(staleDifferentChoice.conflict.proposed.status, "accepted");
+
+    const stateAfterStaleAttempt = await service.readConflict(approvalConflict.id, project.key);
+    assert.equal(stateAfterStaleAttempt.resolution.timestamp, stateAfterApproval.resolution.timestamp);
+    assert.equal(stateAfterStaleAttempt.resolution.evidence, stateAfterApproval.resolution.evidence);
+    assert.equal(stateAfterStaleAttempt.accepted.status, "superseded");
+    assert.equal(stateAfterStaleAttempt.proposed.status, "accepted");
+
     const dismissedOld = await accepted(service, "search-backend", "Search backend", "Use lexical search for records")
     const dismissedProposal = await propose(service, "search-backend", "Search proposal", "Replace lexical search with another search backend")
     const dismissedConflict = await detect(service, "search-backend")

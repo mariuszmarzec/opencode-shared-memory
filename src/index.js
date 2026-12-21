@@ -207,8 +207,22 @@ export default Plugin.define({
             conflictId: input.conflictId, expectedVersion: input.expectedVersion,
             action: input.action, evidence: input.evidence, reason: input.reason
           }, project.key);
-          return { content: result.resolved ? "Conflict resolved: " + input.action + " (" + input.conflictId + ")."
-            : "Conflict changed since it was read; no mutation performed. Re-read and ask the user again. " + JSON.stringify(result.conflict) };
+          if (result.replayed) {
+            return { content: "Conflict was already resolved with the same action: " + input.action +
+              " (" + input.conflictId + "). Idempotent replay; no changes were written. The original resolution evidence was preserved." };
+          }
+          if (result.resolved) return { content: "Conflict resolved: " + input.action + " (" + input.conflictId + ")." };
+          const current = result.conflict || {};
+          const accepted = current.accepted || {};
+          const proposed = current.proposed || {};
+          const resolution = current.resolution?.action || "not recorded";
+          return { content: "Conflict changed since it was read; no mutation was performed. Current conflict status: " +
+            (current.status || "unknown") + " (version " + (current.version || "unknown") + "); recorded resolution: " +
+            resolution + ". Accepted decision " + (accepted.id || current.accepted_decision_id || "unknown") +
+            " is " + (accepted.status || "unavailable") + "; proposal " +
+            (proposed.id || current.proposed_decision_id || "unknown") + " is " +
+            (proposed.status || "unavailable") +
+            ". Re-read the conflict and ask the user again before choosing a different outcome." };
         }
       });
     });

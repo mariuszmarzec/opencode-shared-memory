@@ -19,6 +19,8 @@ Only the explicit `memory.resolve_conflict` tool can resolve a conflict. Actions
 
 Filesystem writes are atomic per file, not inherently multi-file atomic. Project writes and conflict resolution use a shared filesystem lock (`.locks/`) plus an in-process queue. Resolution rechecks the conflict open status/version under the lock, writes a prepared after-image journal under `.transactions/`, applies both decision records and the conflict record, then removes the journal. Initialization rolls prepared journals forward idempotently. Readers can observe a partially applied set during a process crash until next initialization; this is not instantaneous multi-file isolation or a database transaction. Stale resolution must be re-read, never blindly retried.
 
+An exact replay for the same stable conflict ID and committed action is an idempotent no-op. It preserves the original resolution timestamp and approval evidence. A different action submitted from a stale observation returns the current conflict plus both linked record states and performs no mutation; the user must re-evaluate and explicitly approve any new outcome. This compares the persisted outcome, not free-text evidence.
+
 ## Search and context
 
 An unresolved conflict is attached to relevant `memory.search` hits for both linked records. Bounded context injection adds warnings only for retrieved hits; the accepted decision remains authoritative. `memory.conflicts` lists or reads conflicts and linked records. Superseded records remain readable for history and do not expire automatically.
