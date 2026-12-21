@@ -3,7 +3,7 @@
  * data or maintain a rebuildable index derived from those records.
  */
 export class SearchProvider {
-  async initialize(_storage) { /* optional: rebuild a secondary index from canonical Markdown */ }
+  async initialize(_store) { /* optional: verify or rebuild a secondary index from canonical records */ }
   async search(_input) { throw new Error("SearchProvider.search() not implemented") }
   async index(_records) { /* optional for pull-based search backends */ }
   async remove(_ids) { /* optional */ }
