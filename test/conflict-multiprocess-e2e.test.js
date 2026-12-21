@@ -14,7 +14,7 @@ import { resolveOptions } from "../src/config/options.js"
 import { resolveProject } from "../src/utils/project.js"
 import { createRecord } from "../src/utils/records.js"
 
-const workerPath = fileURLToPath(new URL("./conflict-process-worker.js", import.meta.url))
+const workerPath = fileURLToPath(new URL("../test-support/conflict-process-worker.js", import.meta.url))
 
 async function git(directory, args) {
   await new Promise((resolve, reject) => {
@@ -206,7 +206,7 @@ test("independent plugin processes reject stale choices, replay identical approv
   processes.push(freshProcess)
   await freshProcess.ready()
   const context = await freshProcess.command({ op: "context", prompt: "SQLite" })
-  assert.match(context, /Use SQLite for local persistence/)
+  assert.match(context, /Replace PostgreSQL with SQLite for local persistence/)
   assert.match(context, /Local database replacement/)
   assert.doesNotMatch(context, /accepted-process-database/)
   await freshProcess.stop()
