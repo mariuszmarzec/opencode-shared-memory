@@ -17,7 +17,7 @@ The model provider is a local, deterministic OpenAI-compatible HTTP server imple
 
 ## Run locally
 
-Install OpenCode V2 CLI and the repository dependencies, then run npm ci followed by npm test.
+Install OpenCode V2 CLI and the repository dependencies, then run npm ci followed by npm test. The test writes a private temporary opencode.json under its isolated XDG config directory; it does not rely on OPENCODE_CONFIG_CONTENT, which is not consumed by current V2 CLI builds.
 
 When OpenCode is not installed, the real-CLI test is reported as skipped; the remaining test suite still runs. To select a non-default binary, set OPENCODE_BIN to its absolute path before running npm test.
 
