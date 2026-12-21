@@ -7,9 +7,9 @@ The test/real-opencode-cli.test.js test launches the actual OpenCode V2 CLI. It 
 - Two real OpenCode server processes load the local plugin from separate Git worktrees with the same Git origin.
 - Both plugin instances use one isolated SQLite database.
 - Process B reads an open conflict before process A resolves it.
-- Process A invokes the registered memory.resolve_conflict tool and approves the proposal.
+- Process A invokes the registered memory.resolve_conflict tool after the latest user message explicitly says `approve conflict <id>` and OpenCode's permission assertion allows that exact conflict.
 - Process B replays the same stale action; the plugin returns an idempotent no-op.
-- Process B submits a different action from the stale version; the plugin rejects it and returns the committed state.
+- Process B submits a different, explicitly named action from the stale version; the plugin rejects it and returns the committed state.
 - The first resolution timestamp and approval evidence remain unchanged after replay.
 - After both servers stop, a fresh OpenCode server loads the plugin and receives the accepted decision through the real context hook.
 
@@ -29,6 +29,6 @@ When OpenCode is not installed, the real-CLI test is reported as skipped; the re
 
 The test creates temporary Git repositories, linked worktrees, home/config/data/cache directories, plugin storage and SQLite files. It does not read or modify the developer's OpenCode configuration, credentials or memory store. OpenCode servers are terminated and the temporary root is removed when the test ends.
 
-The test has no external inference dependency. Its tool calls are scripted by the local provider, so it verifies runtime integration and storage behavior—not model reasoning or the ability of a model to infer when a conflict should be resolved.
+The test has no external inference dependency. Its tool calls are scripted by the local provider, so it verifies runtime integration and storage behavior—not model reasoning or the ability of a model to infer when a conflict should be resolved. Conflict writes are gated by the latest real user message and the OpenCode permission UI; the test does not treat the mock model's evidence field as user approval.
 
 The existing V2 host-harness and cross-process tests remain useful lower-level tests and are not replaced by this test.
