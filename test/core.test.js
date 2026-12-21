@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRecord, serializeRecord, parseRecord, temporaryExpiry } from "../src/utils/records.js";
 import { normalizeMessages, latestTurn, hasAssistantReply } from "../src/utils/messages.js";
 import { isPrivateSession } from "../src/utils/privacy.js";
+import { resolveOptions } from "../src/config/options.js";
 
 test("records round-trip through canonical Markdown", () => {
   const record = createRecord({
@@ -61,3 +62,15 @@ test("Manul agent is excluded from publishing but not read access", () => {
     excludeAgents: ["manul"], excludeDirectoryPatterns: [], excludeProjectKeys: []
   }), false);
 });
+
+
+test("Manul privacy default is preserved and per-installation overrides are respected", () => {
+  const defaults = resolveOptions({})
+  assert.deepEqual(defaults.privacy.excludeAgents, ["manul"])
+  assert.equal(isPrivateSession({ agent: "manul", directory: "/work/sphinx", projectKey: "sphinx" }, defaults.privacy), true)
+
+  const overridden = resolveOptions({ privacy: { excludeAgents: ["builder"] } })
+  assert.deepEqual(overridden.privacy.excludeAgents, ["builder"])
+  assert.equal(isPrivateSession({ agent: "manul", directory: "/work/sphinx", projectKey: "sphinx" }, overridden.privacy), false)
+  assert.equal(isPrivateSession({ agent: "builder", directory: "/work/sphinx", projectKey: "sphinx" }, overridden.privacy), true)
+})
