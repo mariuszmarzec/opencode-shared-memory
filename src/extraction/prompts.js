@@ -46,7 +46,7 @@ export function parseExtraction(raw, conversationMessages = []) {
   const parsed = JSON.parse(text.slice(start, end + 1));
   const knownRefs = new Set((Array.isArray(conversationMessages) ? conversationMessages : []).map((message) => message.ref).filter(Boolean));
   const cleanSources = (value) => [...new Set((Array.isArray(value) ? value : [])
-    .filter((ref) => typeof ref === "string" && knownRefs.has(ref))].slice(0, 8);
+    .filter((ref) => typeof ref === "string" && knownRefs.has(ref)))].slice(0, 8);
   const decisions = (Array.isArray(parsed.decisions) ? parsed.decisions : []).slice(0, 5).map((item) => ({
     title: bounded(item.title, 120), decision: bounded(item.decision, 500),
     rationale: bounded(item.rationale, 500), subjectKey: bounded(item.subjectKey, 80),
