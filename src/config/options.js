@@ -11,11 +11,11 @@ const DEFAULTS = Object.freeze({
     maxInputChars: 14000, maxOutputTokens: 1800, timeoutMs: 30000
   },
   retention: {
-    sessionSummariesDays: 60,
-    discoveriesDays: 60,
-    unresolvedDays: 60,
-    proposedDecisionsDays: 60,
-    cleanupIntervalHours: 24
+    sessionSummariesDays: 30,
+    discoveriesDays: 180,
+    unresolvedDays: 30,
+    proposedDecisionsDays: 90,
+    cleanupIntervalHours: 12
   },
   privacy: {
     excludeAgents: ["manul"], excludeDirectoryPatterns: [],
