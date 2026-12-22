@@ -3,14 +3,14 @@ import assert from "node:assert/strict"
 import { resolveOptions } from "../src/config/options.js"
 import { temporaryExpiry } from "../src/utils/records.js"
 
-test("default memory lifetime is 60 days for all temporary categories", () => {
+test("default memory retention is tuned by category", () => {
   const options = resolveOptions()
   assert.deepEqual(options.retention, {
-    sessionSummariesDays: 60,
-    discoveriesDays: 60,
-    unresolvedDays: 60,
-    proposedDecisionsDays: 60,
-    cleanupIntervalHours: 24
+    sessionSummariesDays: 30,
+    discoveriesDays: 180,
+    unresolvedDays: 30,
+    proposedDecisionsDays: 90,
+    cleanupIntervalHours: 12
   })
 })
 
