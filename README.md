@@ -15,7 +15,7 @@ FTS5 is lexical full-text search, not vector or semantic search. It does not inf
 
 ## Installation
 
-Install the package and register it in the global OpenCode configuration. For a new installation, choose one storage mode.
+Clone the repository, run `npm install` in its directory, and register that absolute directory path in the global OpenCode configuration. For a new installation, choose one storage mode.
 
 ### Option A: Markdown (default)
 
@@ -26,7 +26,7 @@ Human-readable files, easy inspection and portable backups:
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-shared-memory",
+      "package": "/absolute/path/to/opencode-shared-memory",
       "options": {
         "storage": { "provider": "markdown" },
         "search": { "provider": "markdown" },
