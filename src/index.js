@@ -17,6 +17,7 @@ import { applySessionMetadata } from "./utils/session-state.js";
 import { truncate } from "./utils/text.js";
 import { createTaskTracker } from "./lifecycle/task-tracker.js";
 import { explicitResolutionCommand } from "./utils/conflict-approval.js";
+import { buildTaskRetrievalQueries } from "./context/task-retrieval.js";
 
 const TERMINAL = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
 const EVENTS = ["session.created", "session.execution.started", "session.text.ended", ...TERMINAL];
@@ -101,14 +102,39 @@ export default Plugin.define({
         const globalIndex = options.context.injectGlobalIndex ? truncate((await storage.read("INDEX.md")) || "", 900) : "";
         let retrieved = "";
         const prompt = [...state.lastMessages].reverse().find((item) => item.role === "user")?.text || "";
-        const retrievalQuery = buildRetrievalQuery(prompt);
-        if (retrievalQuery && options.context.autoRetrieveResults > 0) {
+        if (prompt && options.context.autoRetrieveResults > 0) {
           try {
-            const hits = await memory.search({
-              query: retrievalQuery, projectKey: project.key, scope: "all",
+            // Plan once per distinct user task in this session. Context hooks may
+            // run repeatedly during one turn; they must not trigger repeated LLM calls.
+            if (state.taskRetrieval?.prompt !== prompt) {
+              const queries = await buildTaskRetrievalQueries({
+                prompt,
+                projectName: project.name,
+                llm: options.context.taskAwareRetrieval ? extractor.llm : null,
+                enabled: options.context.taskAwareRetrieval !== false
+              });
+              state.taskRetrieval = { prompt, queries };
+            }
+            const retrievalQueries = state.taskRetrieval?.queries || [];
+            const batches = await Promise.all(retrievalQueries.map((query) => memory.search({
+              query, projectKey: project.key, scope: "all",
               limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
               excludeProjectKeys: options.privacy.excludeProjectKeys || []
-            });
+            })));
+            const candidates = new Map();
+            for (let queryIndex = 0; queryIndex < batches.length; queryIndex++) {
+              for (const hit of batches[queryIndex]) {
+                const previous = candidates.get(hit.id);
+                const candidate = {
+                  ...hit,
+                  contextScore: (Number(hit.score) || 0) + (queryIndex === 0 ? 0.25 : 0),
+                  matchedQueries: [...(previous?.matchedQueries || []), retrievalQueries[queryIndex]]
+                };
+                if (!previous || candidate.contextScore > previous.contextScore) candidates.set(hit.id, candidate);
+                else previous.matchedQueries.push(retrievalQueries[queryIndex]);
+              }
+            }
+            const hits = [...candidates.values()];
             const crossProjectQuery = hasCrossProjectIntent(prompt);
             const ranked = hits.map((hit) => {
               const projectPreference = crossProjectQuery
@@ -116,7 +142,7 @@ export default Plugin.define({
                 : (hit.projectKey === project.key ? 0.35 : hit.projectKey === "global" ? 0.15 : 0);
               return {
                 ...hit,
-                contextScore: (Number(hit.score) || 0) + projectPreference
+                contextScore: (Number(hit.contextScore ?? hit.score) || 0) + projectPreference
               };
             }).sort((a, b) => b.contextScore - a.contextScore || String(a.id).localeCompare(String(b.id)));
             const selected = ranked.slice(0, options.context.autoRetrieveResults);
