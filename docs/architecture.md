@@ -62,6 +62,14 @@ Local project hits receive a small ranking preference, followed by global and th
 Both Markdown and SQLite search enforce shared visibility and expiry. `privacy.excludeProjectKeys` additionally removes configured projects from automatic search. Private records, expired records and excluded projects are never returned by this path. Global records remain distinct from project records and are not created by promoting project knowledge. Retrieval is lexical: FTS5 does not infer synonyms or semantic equivalence, so the current prompt must contain matching terms.
 
 
+## Proactive task-aware retrieval
+
+The context hook keeps the deterministic lexical query derived from the current user task, then optionally asks the already-configured OpenCode memory model for up to three independent related-work queries. Independent queries are important because FTS5 ANDs terms and cannot infer synonyms or semantic equivalence. Results are merged by record ID, deduplicated and ranked using the existing relevance score plus the current-project/global/cross-project preference. The deterministic query remains available if the model is not configured, times out, returns malformed output or fails.
+
+Query planning is cached per session and exact user prompt, so repeated context-hook invocations during one turn do not repeat the model call. The planner is bounded to 1.8 seconds and a short prompt; it never answers the task or changes memory. It only proposes search terms. Existing visibility, expiry, project exclusions, conflict warnings and context-size limits remain authoritative. Set `context.taskAwareRetrieval: false` to disable model-assisted expansion while retaining deterministic retrieval.
+
+This is task-aware lexical retrieval, not vector search. It improves discovery of indirectly related prior work by generating multiple related search expressions, but it does not guarantee discovery when the model cannot infer useful concepts from the task description.
+
 ## Project identity
 
 Git projects use normalized `origin` remote URLs for project keys, including Git worktrees. Two independent worktrees with the same origin share a key; different remote URLs remain isolated. Non-Git folders use their absolute path.
