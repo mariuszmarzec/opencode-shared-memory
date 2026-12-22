@@ -4,7 +4,7 @@ import { normalizeWhitespace } from "../../utils/text.js"
 
 export class MarkdownSearchProvider extends SearchProvider {
   constructor(storage, options = {}) { super(); this.storage = storage; this.maxScanFiles = options.maxScanFiles ?? 5000 }
-  async search({ query, projectKey, scope = "project", limit = 8, type = null, status = null }) {
+  async search({ query, projectKey, scope = "project", limit = 8, type = null, status = null, excludeProjectKeys = [] }) {
     const queryTerms = tokenize(query)
     if (!queryTerms.length) return []
     const files = await this.storage.list("projects")
@@ -16,6 +16,7 @@ export class MarkdownSearchProvider extends SearchProvider {
       const content = await this.storage.read(file); if (!content) continue
       const record = parseRecord(content, file); if (!record || record.visibility !== "shared") continue
       if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) continue
+      if (excludeProjectKeys.includes(record.projectKey)) continue
       if (scope === "project" && record.projectKey && record.projectKey !== projectKey && record.projectKey !== "global") continue
       if (scope === "global" && record.projectKey !== "global") continue
       if (type && record.type !== type) continue
@@ -24,9 +25,9 @@ export class MarkdownSearchProvider extends SearchProvider {
       const haystack = normalizeWhitespace(title + " " + record.type + " " + record.subjectKey + " " + (record.tags || []).join(" ") + " " + record.body)
       const score = scoreTerms(queryTerms, tokenize(haystack), haystack.toLowerCase(), query.toLowerCase()) + (record.status === "accepted" ? 1.5 : 0)
       if (score <= 0) continue
-      results.push({ id: record.id, title, type: record.type, status: record.status, path: file, score, excerpt: makeExcerpt(record.body, queryTerms) })
+      results.push({ id: record.id, title, type: record.type, status: record.status, project: record.project, projectKey: record.projectKey, scope: record.scope, visibility: record.visibility, createdAt: record.createdAt, updatedAt: record.updatedAt, expiresAt: record.expiresAt, path: file, score, excerpt: makeExcerpt(record.body, queryTerms) })
     }
-    return results.sort((a, b) => b.score - a.score).slice(0, limit)
+    return results.sort((a, b) => b.score - a.score || Number(b.projectKey === projectKey) - Number(a.projectKey === projectKey) || String(a.id).localeCompare(String(b.id))).slice(0, limit)
   }
 }
 function tokenize(value) { return normalizeWhitespace(value).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((part) => part.length > 1) }

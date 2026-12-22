@@ -291,7 +291,7 @@ export class SqliteMemoryStore extends MemoryStore {
     this.db.prepare("INSERT INTO records_fts(records_fts) VALUES ('rebuild')").run()
     this.db.prepare("INSERT INTO records_fts(records_fts, rank) VALUES ('integrity-check', 1)").run()
   }
-  async searchRecords({ query, projectKey, scope = "project", limit = 8, type = null, status = null } = {}) {
+  async searchRecords({ query, projectKey, scope = "project", limit = 8, type = null, status = null, excludeProjectKeys = [] } = {}) {
     this.ensureOpen()
     const terms = String(query || "").toLowerCase().match(/[\p{L}\p{N}_-]+/gu) || []
     if (!terms.length) return []
@@ -301,6 +301,7 @@ export class SqliteMemoryStore extends MemoryStore {
     if (scope === "global") where.push("r.project_key = 'global'")
     else if (scope === "project") { where.push("(r.project_key = ? OR r.project_key = 'global')"); params.push(projectKey) }
     else if (scope !== "all") throw new Error("Unsupported search scope: " + scope)
+    if (excludeProjectKeys.length) { where.push("r.project_key NOT IN (" + excludeProjectKeys.map(() => "?").join(",") + ")"); params.push(...excludeProjectKeys) }
     if (type) { where.push("r.type = ?"); params.push(type) }
     if (status) { where.push("r.status = ?"); params.push(status) }
     const rows = this.db.prepare(`
@@ -309,13 +310,15 @@ export class SqliteMemoryStore extends MemoryStore {
         snippet(records_fts, 1, '', '', ' … ', 22) AS excerpt
       FROM records_fts JOIN records r ON r.rowid = records_fts.rowid
       WHERE ${where.join(" AND ")}
-      ORDER BY lexical_rank ASC, CASE r.status WHEN 'accepted' THEN 0 ELSE 1 END,
-        r.updated_at DESC, r.id ASC
+      ORDER BY lexical_rank ASC, CASE WHEN r.project_key = ? THEN 0 WHEN r.project_key = 'global' THEN 1 ELSE 2 END,
+        CASE r.status WHEN 'accepted' THEN 0 ELSE 1 END, r.updated_at DESC, r.id ASC
       LIMIT ?
-    `).all(...params, Math.max(1, Math.min(50, Number(limit) || 8)))
+    `).all(...params, projectKey || "", Math.max(1, Math.min(50, Number(limit) || 8)))
     return rows.map((row) => {
       const record = this.mapRow({ record_json: row.record_json })
       return { id: row.id, title: row.title, type: row.type, status: row.status,
+        project: record.project, projectKey: record.projectKey, scope: record.scope, visibility: record.visibility,
+        createdAt: record.createdAt, updatedAt: record.updatedAt, expiresAt: record.expiresAt,
         path: "sqlite:" + row.id, score: -row.lexical_rank + (row.status === "accepted" ? 1.5 : 0),
         excerpt: row.excerpt || record.body.slice(0, 300) }
     })

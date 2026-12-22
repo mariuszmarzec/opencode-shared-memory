@@ -8,7 +8,7 @@ curated project knowledge across independent sessions and workspaces.
 - [Root README](../README.md) — purpose, installation and user-facing behavior.
 - [Architecture](architecture.md) — record lifecycle, conflict resolution, capture guarantees and privacy.
 - [Configuration](configuration.md) — supported options and per-installation privacy settings.
-- [ADR 0001](adr/0001-decision-conflict-lifecycle.md) — design decisions for Issue #3.
+- [ADR 0001](adr/0001-decision-conflict-lifecycle.md) — decision conflict lifecycle.\n- [ADR 0002](adr/0002-sqlite-memory-store.md) — SQLite + FTS5 storage.\n- [ADR 0003](adr/0003-automatic-capture-and-cross-project-retrieval.md) — bounded multi-turn capture and privacy-aware cross-project retrieval.
 - [Tests](../test/) — automated behavior coverage.
 - [Real OpenCode CLI E2E](real-opencode-e2e.md) — isolated multi-process runtime verification.
 

@@ -38,6 +38,30 @@ Terminal events for the same session are serialized in arrival order, not coales
 
 Shutdown aborts event intake, waits for the event subscription loop, then drains tracked capture work with a bounded timeout. In-memory capture work cannot survive SIGKILL, process crashes, OS restart or power loss. No durable outbox is introduced because that would need coordination with the separate Issue #2 storage work.
 
+
+## Automatic knowledge capture
+
+A terminal execution event snapshots the session context and merges it with recent text events. Tool messages are excluded by message normalization. The extractor receives a bounded multi-turn conversation rather than the isolated last user turn:
+
+- The capture window is limited by `capture.maxMessages`.
+- The LLM prompt is limited by `llm.maxInputChars`. The oldest user-authored message is retained where possible alongside the most recent messages; oversized individual messages are clipped.
+- Assistant-only operational reports that match the deterministic diagnostic filter are removed before extraction. The prompt also instructs the model to ignore empty retrieval results, Shared Memory diagnostics, tool-operation summaries and progress narration.
+- Each retained message gets a short reference, role and one-way hash of its bounded, redacted text. Extracted items may cite those references; only the reference, role and hash are retained as provenance, never the source transcript.
+- The model is asked to combine requirements that appear in different turns, distinguish user intent from assistant suggestions and implementation evidence, and keep summaries empty unless a durable status is genuinely useful.
+
+Decisions remain proposals regardless of LLM output or implementation success. Existing explicit conflict resolution remains the only route to accepted/superseded decisions. An unanswered question is not itself unresolved work: unresolved items must describe an actionable project task, blocker or follow-up. Empty/noise-only extraction does not write a placeholder record.
+
+Capture deduplication is project-local. Decision identity is based on normalized subject and claim content rather than title, so a title variation does not create another copy. A materially different claim creates a distinct proposed record. For other knowledge, an explicit semantic subject key is preferred; otherwise a high body-token overlap threshold is used conservatively. Unchanged records are not rewritten. A changed matching non-decision record keeps its ID and appends the previous title/body/status to a bounded history (latest 10 versions). Accepted, rejected and superseded decisions are not overwritten. Repeated terminal events are fingerprinted against the full bounded message snapshot and the canonical store provides a second idempotency boundary.
+
+## Automatic cross-project retrieval
+
+The context hook searches against the current user prompt using a small set of meaningful terms and `scope: "all"`. It does not load or copy the database. The search provider returns a bounded ranked candidate set (at most four times `context.autoRetrieveResults`, capped at 30); the hook selects only the configured number of results and applies `context.maxRetrievedChars`.
+
+Local project hits receive a small ranking preference, followed by global and then other-project records. Every injected record includes its source project name, original `project_key`, ID, type and status. A cross-project excerpt is explicitly labelled as reference material, not as a decision or requirement of the current project. Reading a record never changes its original project key, status, visibility or conflict lifecycle.
+
+Both Markdown and SQLite search enforce shared visibility and expiry. `privacy.excludeProjectKeys` additionally removes configured projects from automatic search. Private records, expired records and excluded projects are never returned by this path. Global records remain distinct from project records and are not created by promoting project knowledge. Retrieval is lexical: FTS5 does not infer synonyms or semantic equivalence, so the current prompt must contain matching terms.
+
+
 ## Project identity
 
 Git projects use normalized `origin` remote URLs for project keys, including Git worktrees. Two independent worktrees with the same origin share a key; different remote URLs remain isolated. Non-Git folders use their absolute path.

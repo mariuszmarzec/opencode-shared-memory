@@ -10,7 +10,7 @@ import { MarkdownSearchProvider } from "./providers/search/markdown-search.js";
 import { Fts5SearchProvider } from "./providers/search/fts5-search.js";
 import { MemoryService } from "./memory-service.js";
 import { MemoryExtractor } from "./extraction/extract-memory.js";
-import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply } from "./utils/messages.js";
+import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply, buildRetrievalQuery } from "./utils/messages.js";
 import { resolveProject } from "./utils/project.js";
 import { isPrivateSession } from "./utils/privacy.js";
 import { applySessionMetadata } from "./utils/session-state.js";
@@ -95,22 +95,42 @@ export default Plugin.define({
         const state = stateFor(event.sessionID);
         await hydrate(state);
         if (Array.isArray(event.messages)) state.lastMessages = normalizeMessages(event.messages, options.capture);
-        if (!options.context.injectProjectIndex && !options.context.injectGlobalIndex) return;
+        if (!options.context.injectProjectIndex && !options.context.injectGlobalIndex && options.context.autoRetrieveResults <= 0) return;
         const project = await projectFor(state);
         const projectIndex = options.context.injectProjectIndex ? (await memory.readProjectIndex(project.key)) || "" : "";
         const globalIndex = options.context.injectGlobalIndex ? truncate((await storage.read("INDEX.md")) || "", 900) : "";
         let retrieved = "";
         const prompt = [...state.lastMessages].reverse().find((item) => item.role === "user")?.text || "";
-        if (prompt && options.context.autoRetrieveResults > 0) {
+        const retrievalQuery = buildRetrievalQuery(prompt);
+        if (retrievalQuery && options.context.autoRetrieveResults > 0) {
           try {
-            const hits = await memory.search({ query: truncate(prompt, 700), projectKey: project.key, scope: "project", limit: options.context.autoRetrieveResults });
-            retrieved = hits.map((hit) => {
+            const hits = await memory.search({
+              query: retrievalQuery, projectKey: project.key, scope: "all",
+              limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
+              excludeProjectKeys: options.privacy.excludeProjectKeys || []
+            });
+            const ranked = hits.map((hit) => ({
+              ...hit,
+              contextScore: (Number(hit.score) || 0) +
+                (hit.projectKey === project.key ? 0.35 : hit.projectKey === "global" ? 0.15 : 0)
+            })).sort((a, b) => b.contextScore - a.contextScore || String(a.id).localeCompare(String(b.id)));
+            const selected = ranked.slice(0, options.context.autoRetrieveResults);
+            retrieved = truncate(selected.map((hit) => {
+              const sourceKind = hit.projectKey === project.key ? "current-project"
+                : hit.projectKey === "global" ? "global" : "cross-project";
+              const sourceProject = hit.project || hit.projectKey || "unknown";
+              const header = "### " + hit.title + " [source_project=" + sourceProject +
+                "; project_key=" + hit.projectKey + "; id=" + hit.id +
+                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "]";
               const warnings = (hit.conflicts || []).map((c) =>
                 "WARNING: " + c.classification + " conflict " + c.id + "; accepted " + c.acceptedDecisionId +
                 " remains authoritative; proposal " + c.proposedDecisionId + " is not approved. Ask the user to resolve before implementing. " + c.explanation
               ).join("\n");
-              return "### " + hit.title + " [" + hit.status + "; " + hit.type + "; " + hit.id + "]\n" + hit.excerpt + (warnings ? "\n" + warnings : "");
-            }).join("\n\n");
+              const crossProjectNote = sourceKind === "cross-project"
+                ? "Reference from another project only; it is not a decision or requirement of the current project."
+                : "";
+              return [header, hit.excerpt, crossProjectNote, warnings].filter(Boolean).join("\n");
+            }).join("\n\n"), options.context.maxRetrievedChars);
           } catch (error) { log("warn", "Automatic retrieval failed", { message: error.message }); }
         }
         const block = [
@@ -259,7 +279,7 @@ export default Plugin.define({
       const messages = mergeMessageSnapshots(snapshot, supplement, options.capture);
       const turn = latestTurn(messages);
       if (turn.length < 2 || !hasAssistantReply(turn)) return { committed: false, skipped: true };
-      const fingerprint = conversationFingerprint(turn);
+      const fingerprint = conversationFingerprint(messages);
       const seen = saved.get(id) || new Set();
       if (seen.has(fingerprint)) return { committed: true, duplicate: true };
       const project = await projectFor(state);

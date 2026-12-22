@@ -24,7 +24,12 @@ Add these options to the options object of the global plugin declaration in ~/.c
         "privacy": {
           "excludeAgents": ["manul"],
           "excludeDirectoryPatterns": ["/absolute/path/to/manul-workspaces/**"],
-          "privateMarkerFiles": [".opencode-shared-memory-private"]
+          "privateMarkerFiles": [".opencode-shared-memory-private"],
+          "excludeProjectKeys": []
+        },
+        "context": {
+          "autoRetrieveResults": 2,
+          "maxRetrievedChars": 1100
         }
       }
     }
@@ -40,6 +45,16 @@ Each project's memory lives under `projects/<project-key>/` in the storage root.
 - In a non-git directory it is derived from the directory's absolute path.
 
 The key deliberately does not include OpenCode's per-session project ID; including it would fragment one directory's memory into a different key for each session.
+
+
+## Automatic capture and context retrieval
+
+After an eligible terminal execution event, the plugin analyzes the bounded multi-turn session context. `capture.maxMessages` limits the message window and `llm.maxInputChars` bounds the prompt. The oldest user message is retained where possible alongside recent turns. Assistant-only diagnostic reports are filtered, and the extractor is instructed not to treat memory-search misses, tool summaries or implementation activity as user-approved decisions.
+
+Extraction stores concise knowledge with message-role provenance, not full transcripts. All extracted decisions remain `proposed` until the user resolves the exact conflict. Unresolved records are limited to actionable tasks and blockers. Repeated or unchanged knowledge is deduplicated; a changed non-decision record keeps its ID and a bounded edit history.
+
+Automatic context retrieval searches the current prompt across the current project, explicitly shared records in other projects and global memory. Only the top `context.autoRetrieveResults` matches are injected, within `context.maxRetrievedChars`. Cross-project excerpts always show their original source project and are labelled reference-only. Search respects shared visibility, expiry and `privacy.excludeProjectKeys`; excluded projects are not automatically retrieved. FTS5 and Markdown search are lexical, not semantic/vector search.
+
 
 ## Memory lifetime
 
