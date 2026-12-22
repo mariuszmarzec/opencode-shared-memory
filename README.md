@@ -63,9 +63,9 @@ The plugin accepts independent day limits in the retention object:
 ```json
 {
   "retention": {
-    "sessionSummariesDays": 60,
-    "discoveriesDays": 30,
-    "unresolvedDays": 14,
+    "sessionSummariesDays": 30,
+    "discoveriesDays": 180,
+    "unresolvedDays": 30,
     "proposedDecisionsDays": 90,
     "cleanupIntervalHours": 12
   }
