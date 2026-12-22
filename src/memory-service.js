@@ -459,13 +459,13 @@ function findKnowledgeMatch(records, candidate, item) {
     ) || null;
   }
   if (subjectKey) {
-    const exact = candidates.find((record) =>
+    // An explicit semantic key is the caller's identity boundary. Do not
+    // merge a differently keyed fact merely because its prose is similar.
+    return candidates.find((record) =>
       normalizeSubjectKey(record.subjectKey || record.metadata?.semantic_key) === subjectKey
-    );
-    if (exact) return exact;
+    ) || null;
   }
-  // Body similarity avoids title-only collisions. The high threshold is
-  // intentionally conservative; ambiguous records remain separate.
+  // Body similarity is only a fallback when no stable subject identity exists.
   return candidates.find((record) => tokenSimilarity(record.body, candidate.body) >= 0.82) || null;
 }
 

@@ -68,7 +68,6 @@ export function fitConversationMessages(messages, budget) {
     if (available < 100) return false;
     const limit = Math.min(roleLimit, available);
     const text = clipMessage(message.text, limit, marker);
-    if (!required && text.length < 120) return true;
     selected.set(index, { ...message, text });
     remaining -= text.length + overhead;
     return true;

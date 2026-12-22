@@ -36,7 +36,7 @@ async function host(t, provider, overrides = {}) {
     return JSON.stringify({
       summary: "",
       decisions: [],
-      constraints: [{ title: snapshot, detail: "Synthetic lifecycle memory contains the searchable token lifecycle-token and is shared across isolated sessions.", tags: ["synthetic", "lifecycle"] }],
+      constraints: [{ title: snapshot, detail: "Synthetic lifecycle memory contains the searchable token lifecycle-token and is shared across isolated sessions. Capture identity: " + snapshot + ".", subjectKey: "lifecycle-" + snapshot.toLowerCase().replace(/ /g, "-"), tags: ["synthetic", "lifecycle"] }],
       discoveries: [], unresolved: [], rejectedApproaches: []
     })
   }
