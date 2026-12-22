@@ -46,7 +46,7 @@ A single local database with transactional writes and indexed lexical full-text 
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-shared-memory",
+      "package": "/absolute/path/to/opencode-shared-memory",
       "options": {
         "storage": {
           "provider": "sqlite",
