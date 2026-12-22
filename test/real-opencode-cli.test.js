@@ -27,6 +27,26 @@ const REPLAY_EVIDENCE = "Second independent OpenCode process replaying the same 
 const STALE_EVIDENCE = "Attempt to keep PostgreSQL after the SQLite approval."
 const APPROVED_DECISION = "Replace PostgreSQL with SQLite for local persistence"
 
+test("real CLI launcher keeps its host home while OpenCode state stays isolated", () => {
+  const isolatedHome = path.join(os.tmpdir(), "shared-memory-launcher-env-test")
+  const env = createOpenCodeEnv(isolatedHome, {
+    storagePath: path.join(isolatedHome, "memory"),
+    sqlitePath: path.join(isolatedHome, "memory.sqlite"),
+    mockUrl: "http://127.0.0.1:1",
+    captureEnabled: false
+  })
+  const launcherHome = process.env.HOME || process.env.USERPROFILE || os.homedir()
+  assert.equal(env.HOME, launcherHome)
+  assert.equal(env.USERPROFILE, process.env.USERPROFILE || launcherHome)
+  assert.equal(env.XDG_CONFIG_HOME, path.join(isolatedHome, ".config"))
+  assert.equal(env.XDG_DATA_HOME, path.join(isolatedHome, ".local", "share"))
+  assert.equal(env.XDG_CACHE_HOME, path.join(isolatedHome, ".cache"))
+  assert.equal(env.OPENCODE_CONFIG_DIR, path.join(isolatedHome, ".config", "opencode"))
+  assert.equal(env.APPDATA, path.join(isolatedHome, "AppData", "Roaming"))
+  assert.equal(env.LOCALAPPDATA, path.join(isolatedHome, "AppData", "Local"))
+  assert.notEqual(env.XDG_CONFIG_HOME, path.join(env.HOME, ".config"))
+})
+
 test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict across independent servers", {
   timeout: 300000,
   skip: cliAvailable ? false : "Install OpenCode V2 CLI or set OPENCODE_BIN to run the real-CLI integration test."
@@ -389,6 +409,11 @@ async function startOpenCodeServer(name, cwd, root, common) {
 }
 
 function createOpenCodeEnv(home, common) {
+  // Keep the host home visible to launcher shims (for example ~/.caracal/bin/opencode)
+  // that locate the real CLI relative to HOME. All OpenCode state still goes to
+  // per-test XDG/APPDATA directories below.
+  const launcherHome = process.env.HOME || process.env.USERPROFILE || os.homedir()
+  const launcherUserProfile = process.env.USERPROFILE || launcherHome
   const config = {
     "$schema": "https://opencode.ai/config.json",
     model: "e2e/mock",
@@ -436,11 +461,13 @@ function createOpenCodeEnv(home, common) {
 
   return {
     ...process.env,
-    HOME: home,
-    USERPROFILE: home,
+    HOME: launcherHome,
+    USERPROFILE: launcherUserProfile,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_DATA_HOME: path.join(home, ".local", "share"),
     XDG_CACHE_HOME: path.join(home, ".cache"),
+    APPDATA: path.join(home, "AppData", "Roaming"),
+    LOCALAPPDATA: path.join(home, "AppData", "Local"),
     OPENCODE_CONFIG_DIR: path.join(home, ".config", "opencode"),
     OPENCODE_E2E_CONFIG: JSON.stringify(config, null, 2),
     OPENCODE_PASSWORD: "shared-memory-real-cli-e2e-password",
