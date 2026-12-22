@@ -27,7 +27,7 @@ When OpenCode is not installed, the real-CLI test is reported as skipped; the re
 
 ## Isolation and cleanup
 
-The test creates temporary Git repositories, linked worktrees, home/config/data/cache directories, plugin storage and SQLite files. It does not read or modify the developer's OpenCode configuration, credentials or memory store. OpenCode servers are terminated and the temporary root is removed when the test ends.
+The test creates temporary Git repositories and linked worktrees, per-process config/data/cache directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `OPENCODE_CONFIG_DIR`, `APPDATA` and `LOCALAPPDATA`), plugin storage and SQLite files. It deliberately preserves the inherited `HOME`/`USERPROFILE` so launcher shims (including Caracal's `opencode` launcher) can locate the real CLI when they resolve it relative to the user's home. OpenCode configuration, data, cache and test memory are redirected to temporary directories. The test does not read or modify the developer's OpenCode configuration, credentials or memory store. OpenCode servers are terminated and the temporary root is removed when the test ends.
 
 The test has no external inference dependency. Its tool calls are scripted by the local provider, so it verifies runtime integration and storage behavior—not model reasoning or the ability of a model to infer when a conflict should be resolved. Conflict writes are gated by the latest real user message and the OpenCode permission UI; the test does not treat the mock model's evidence field as user approval.
 
