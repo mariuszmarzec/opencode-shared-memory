@@ -10,7 +10,7 @@ import { MarkdownSearchProvider } from "./providers/search/markdown-search.js";
 import { Fts5SearchProvider } from "./providers/search/fts5-search.js";
 import { MemoryService } from "./memory-service.js";
 import { MemoryExtractor } from "./extraction/extract-memory.js";
-import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply, buildRetrievalQuery } from "./utils/messages.js";
+import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply, buildRetrievalQuery, hasCrossProjectIntent } from "./utils/messages.js";
 import { resolveProject } from "./utils/project.js";
 import { isPrivateSession } from "./utils/privacy.js";
 import { applySessionMetadata } from "./utils/session-state.js";
@@ -109,11 +109,16 @@ export default Plugin.define({
               limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
               excludeProjectKeys: options.privacy.excludeProjectKeys || []
             });
-            const ranked = hits.map((hit) => ({
-              ...hit,
-              contextScore: (Number(hit.score) || 0) +
-                (hit.projectKey === project.key ? 0.35 : hit.projectKey === "global" ? 0.15 : 0)
-            })).sort((a, b) => b.contextScore - a.contextScore || String(a.id).localeCompare(String(b.id)));
+            const crossProjectQuery = hasCrossProjectIntent(prompt);
+            const ranked = hits.map((hit) => {
+              const projectPreference = crossProjectQuery
+                ? (hit.projectKey === project.key ? -0.75 : hit.projectKey === "global" ? 0 : 1.5)
+                : (hit.projectKey === project.key ? 0.35 : hit.projectKey === "global" ? 0.15 : 0);
+              return {
+                ...hit,
+                contextScore: (Number(hit.score) || 0) + projectPreference
+              };
+            }).sort((a, b) => b.contextScore - a.contextScore || String(a.id).localeCompare(String(b.id)));
             const selected = ranked.slice(0, options.context.autoRetrieveResults);
             retrieved = truncate(selected.map((hit) => {
               const sourceKind = hit.projectKey === project.key ? "current-project"

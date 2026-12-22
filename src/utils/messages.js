@@ -67,13 +67,40 @@ const RETRIEVAL_STOP_WORDS = new Set([
   "oraz", "albo", "ale", "dla", "do", "na", "nad", "pod", "przez", "przy", "jest", "są", "był",
   "była", "będzie", "ten", "ta", "to", "te", "tego", "tej", "tych", "się", "mam", "mamy",
   "może", "proszę", "zrób", "zrob", "zróbmy", "configure", "another", "project", "memory",
-  "shared", "related", "find"
+  "shared", "related", "find",
+  // Polish and English question glue / instruction wording.
+  "jakie", "wymaganie", "wymagania", "dotyczy", "dotyczą", "dotycza", "obsługi", "obslugi",
+  "zostały", "zostaly", "ustalone", "ustalono", "innym", "innymi", "innego", "projekcie",
+  "projektu", "podaj", "konkretnie", "obsługiwane", "obslugiwane", "operacje", "operacji",
+  "nazwę", "nazwe", "źródłowego", "zrodlowego", "wywołuj", "wywoluj", "żadnych", "zadnych",
+  "narzędzi", "narzedzi", "pamięci", "pamieci", "korzystaj", "wyłącznie", "wylacznie",
+  "wiedzy", "automatycznie", "dostarczonej", "kontekście", "kontekscie", "sesji",
+  "zapisuj", "niczego", "zmieniaj", "plików", "plikow", "wywołania", "wywolania",
+  "without", "calling", "invoke", "using", "tools", "tool", "context", "session",
+  "automatically", "provided", "specific", "details", "operations", "name", "source",
+  "another", "different", "established", "requirements"
 ]);
 
-// FTS5 intentionally ANDs query terms. Keep automatic prompts focused on a
-// small set of meaningful nouns/identifiers rather than natural-language glue.
+function isOperationalRetrievalClause(value) {
+  const clause = String(value || "").toLowerCase();
+  return /\b(?:nie|don't|do not|never|avoid)\s+(?:wywołuj|wywoluj|używaj|uzywaj|korzystaj|zapisuj|zmieniaj|edytuj|call|invoke|use|run|save|write|modify|change|edit)\b/u.test(clause) ||
+    /\b(?:korzystaj|use)\s+(?:wyłącznie|wylacznie|only)\b/u.test(clause);
+}
+
+export function hasCrossProjectIntent(value) {
+  return /\b(?:another|other|different|cross[\s-]?project)\s+(?:project|repo|repository)\b|\b(?:inny|innym|innego|inne|innymi)\s+(?:projekt(?:u|ie|cie)?|repozytorium)\b|\bz\s+innego\s+projektu\b/iu.test(String(value || ""));
+}
+
+// FTS5 ANDs query terms. Extract the actual question before selecting terms:
+// tool restrictions, privacy instructions and "do not write files" clauses
+// must never consume the small lexical query budget.
 export function buildRetrievalQuery(value, maxTerms = 5) {
-  const tokens = String(value || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const source = String(value || "");
+  const clauses = source.match(/[^.!?\\n]+[.!?]?/gu) || [source];
+  const meaningful = clauses.filter((clause) => !isOperationalRetrievalClause(clause));
+  const questions = meaningful.filter((clause) => clause.includes("?"));
+  const retrievalText = (questions.length ? questions : meaningful).join(" ");
+  const tokens = retrievalText.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const selected = [];
   const seen = new Set();
   for (const token of tokens) {
