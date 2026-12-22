@@ -96,7 +96,7 @@ export function hasCrossProjectIntent(value) {
 // must never consume the small lexical query budget.
 export function buildRetrievalQuery(value, maxTerms = 5) {
   const source = String(value || "");
-  const clauses = source.match(/[^.!?\\n]+[.!?]?/gu) || [source];
+  const clauses = source.split(/(?<=[.!?])\s+|\r?\n+/u).filter((clause) => clause.trim());
   const meaningful = clauses.filter((clause) => !isOperationalRetrievalClause(clause));
   const questions = meaningful.filter((clause) => clause.includes("?"));
   const retrievalText = (questions.length ? questions : meaningful).join(" ");
