@@ -77,7 +77,7 @@ export function isOperationalNoise(value) {
 }
 
 function isActionableUnresolved(value) {
-  return /\b(?:blocker|blocked|pending|todo|follow[- ]?up|remaining|still needs? to|must still|awaiting|not yet (?:implemented|resolved|tested)|open project task|requires? implementation|implement|add|build|finish|complete|fix|verify)\b/i.test(String(value || "")) ||
+  return /\b(?:blocker|blocked|pending|todo|follow[- ]?up|remaining|still needs? to|must still|awaiting|not yet (?:implemented|resolved|tested)|open project task|requires? implementation)\b/i.test(String(value || "")) ||
     /(?:do zrobienia|pozostało|pozostaje|nadal (?:trzeba|wymaga)|oczekuje na|blokuje|zablokowane)/i.test(String(value || ""));
 }
 

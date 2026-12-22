@@ -78,7 +78,7 @@ test("saveExtraction assigns independent expiries while accepted decisions remai
   const discovery = await readByTitle(service, "Cache observation")
   assert.equal(discovery.expiresAt.toISOString(), "2027-01-19T00:00:00.000Z")
   const unresolved = await readByTitle(service, "Open question")
-  assert.equal(unresolved.expiresAt.toISOString(), "2027-01-03T00:00:00.000Z")
+  assert.equal(unresolved, null, "an unanswered question is not an actionable unresolved project item")
   const constraint = await readByTitle(service, "Compatibility")
   assert.equal(constraint.expiresAt, null)
   const summary = (await listRecords(service)).find((record) => record.type === "session_summary")
