@@ -15,12 +15,65 @@ FTS5 is lexical full-text search, not vector or semantic search. It does not inf
 
 ## Installation
 
-```sh
-npm install
-npm test
+Install the package and register it in the global OpenCode configuration. For a new installation, choose one storage mode.
+
+### Option A: Markdown (default)
+
+Human-readable files, easy inspection and portable backups:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-shared-memory",
+      "options": {
+        "storage": { "provider": "markdown" },
+        "search": { "provider": "markdown" },
+        "storagePath": "~/.local/share/opencode/shared-memory"
+      }
+    }
+  ]
+}
 ```
 
-Register the absolute repository path as a global OpenCode plugin and configure exact LLM provider/model IDs from your OpenCode installation. See [configuration](docs/configuration.md).
+### Option B: SQLite + FTS5
+
+A single local database with transactional writes and indexed lexical full-text search:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-shared-memory",
+      "options": {
+        "storage": {
+          "provider": "sqlite",
+          "sqlitePath": "~/.local/share/opencode/shared-memory.sqlite"
+        },
+        "search": { "provider": "fts5" }
+      }
+    }
+  ]
+}
+```
+
+SQLite and FTS5 are a matched pair. If SQLite is selected without an explicit search provider, the plugin selects FTS5 automatically. Do not select FTS5 with Markdown storage.
+
+These are plugin-only examples. Merge the declaration into the existing OpenCode config; do not replace unrelated plugins, providers, models or settings. Configure the exact LLM provider/model IDs required by your installation as described in [configuration](docs/configuration.md).
+
+### Requirement for installation agents
+
+For a **new** installation, ask the user before writing configuration:
+
+> Which storage backend do you want for OpenCode Shared Memory?
+> 1. Markdown — human-readable files; default and easiest to inspect.
+> 2. SQLite + FTS5 — one local database with transactional writes and indexed lexical search.
+
+Do not silently choose a backend. If the user has no preference, recommend Markdown and wait for confirmation.
+
+For an **existing** installation, inspect and preserve its current backend. A routine plugin update must not switch or migrate storage and should not ask the user to choose again. If the user explicitly requests a backend change, explain the migration and use the guarded storage CLI workflow below.
 
 ## Storage CLI
 
@@ -52,7 +105,7 @@ See [storage migration and rollback](docs/storage-migration.md) for safety behav
 - Repeated knowledge is deduplicated; changed non-decision facts retain stable IDs and bounded history with message-role provenance.
 - The context hook automatically retrieves a few relevant shared records from the current project, other projects and global memory, with source project and decision status clearly labelled.
 - `memory.search`, `memory.read` and conflict tools expose full records when needed.
-- Memory lifetime is configurable per category; temporary records default to 60 days.
+- Memory lifetime is configurable per category; temporary records use the retention defaults below.
 - Accepted decisions, constraints, conventions and architecture records do not expire.
 - Manul sessions can read shared knowledge but are excluded from publishing by default.
 
@@ -73,5 +126,7 @@ The plugin accepts independent day limits in the retention object:
 ```
 
 For any Days field, 0, null, or "never" disables automatic expiry. Changes apply retroactively to surviving records, based on their original creation date. Accepted decisions and durable constraints/conventions remain permanent.
+
+SQLite has no practical need for an application-level hard size cap for this workload; expire temporary records by category and monitor database size/health with `opencode-shared-memory storage status`.
 
 See [architecture](docs/architecture.md), [configuration](docs/configuration.md), [storage migration](docs/storage-migration.md), and [Issue #2](https://github.com/mariuszmarzec/opencode-shared-memory/issues/2).
