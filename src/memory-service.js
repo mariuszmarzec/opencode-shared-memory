@@ -82,11 +82,29 @@ export class MemoryService {
     if (!extraction || typeof extraction !== "object") return { saved: false, files: [], committed: true }
     return this.withStorageWriteLock(() => this.withProjectLock(project.key, () => this.storage.withLock("project-" + project.key, async () => {
       const files = [], indexed = []
-      const persist = async (record) => {
-        const saved = await this.upsertRecord(record)
+      const existing = (await this.store.listRecords({
+        projectKey: project.key, scope: "project", includeExpired: false, visibility: "shared"
+      })).filter((record) => record.projectKey === project.key)
+      const persist = async (record, item = null) => {
+        const provenance = sourceProvenance(item, extraction.sourceMap)
+        record.metadata = {
+          ...(record.metadata || {}),
+          ...(item?.subjectKey ? { semantic_key: normalizeSubjectKey(item.subjectKey) } : {}),
+          ...(provenance.length ? { provenance: { sourceRefs: provenance } } : {})
+        }
+        let candidate = record
+        const match = findKnowledgeMatch(existing, record, item)
+        if (match) {
+          if (record.type === "decision") return
+          candidate = mergeKnowledgeRecord(match, record)
+        }
+        const saved = await this.upsertRecord(candidate)
         if (saved.changed) {
           files.push(saved.file || "sqlite:" + saved.record.id)
           indexed.push(saved.record)
+          const position = existing.findIndex((item) => item.id === saved.record.id)
+          if (position >= 0) existing[position] = saved.record
+          else existing.push(saved.record)
         }
       }
       for (const decision of extraction.decisions || []) {
@@ -97,28 +115,35 @@ export class MemoryService {
           decision.rationale ? "## Rationale\n" + decision.rationale : "",
           "## Change policy\nAn accepted decision changes only through explicit memory.resolve_conflict approval."
         ].filter(Boolean).join("\n\n")
-        const identity = [project.key, normalizeSubjectKey(decision.subjectKey) || "", decision.title.trim().toLowerCase(), decision.decision.trim().toLowerCase()].join("\n")
+        const semanticDecision = normalizeKnowledge(decision.decision)
+        const identity = [project.key, normalizeSubjectKey(decision.subjectKey) || "", semanticDecision].join("\n")
         const id = "decision-" + createHash("sha256").update(identity).digest("hex").slice(0, 20)
+        const alreadyCaptured = existing.some((record) =>
+          record.type === "decision" &&
+          normalizeSubjectKey(record.subjectKey) === normalizeSubjectKey(decision.subjectKey) &&
+          normalizeKnowledge(decisionText(record.body)) === semanticDecision
+        )
+        if (alreadyCaptured) continue
         await persist(createRecord({
           id, type: "decision", project: project.name, projectKey: project.key, title: decision.title,
           status, body, tags: decision.tags, subjectKey: decision.subjectKey, createdAt,
           expiresAt: temporaryExpiry("decision", createdAt, this.options.retention, status)
-        }))
+        }), decision)
       }
       for (const item of extraction.constraints || []) if (item.title && item.detail) {
-        await persist(createRecord({ type: "constraint", project: project.name, projectKey: project.key, title: item.title, status: "observed", body: item.detail, tags: item.tags, createdAt }))
+        await persist(createRecord({ type: "constraint", project: project.name, projectKey: project.key, title: item.title, status: "observed", body: item.detail, tags: item.tags, createdAt }), item)
       }
       for (const item of extraction.discoveries || []) if (item.title && item.detail) {
-        await persist(createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: item.title, status: "observed", body: item.detail, tags: item.tags, createdAt, expiresAt: temporaryExpiry("discovery", createdAt, this.options.retention) }))
+        await persist(createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: item.title, status: "observed", body: item.detail, tags: item.tags, createdAt, expiresAt: temporaryExpiry("discovery", createdAt, this.options.retention) }), item)
       }
-      for (const item of extraction.unresolved || []) if (item.title && item.detail) {
-        await persist(createRecord({ type: "unresolved", project: project.name, projectKey: project.key, title: item.title, status: "open", body: item.detail, tags: item.tags, createdAt, expiresAt: temporaryExpiry("unresolved", createdAt, this.options.retention) }))
+      for (const item of extraction.unresolved || []) if (item.title && item.detail && isActionableOpenItem(item.detail)) {
+        await persist(createRecord({ type: "unresolved", project: project.name, projectKey: project.key, title: item.title, status: "open", body: item.detail, tags: item.tags, createdAt, expiresAt: temporaryExpiry("unresolved", createdAt, this.options.retention) }), item)
       }
       for (const item of extraction.rejectedApproaches || []) if (item.title && item.detail) {
-        await persist(createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "Rejected approach: " + item.title, status: "rejected", body: item.detail, tags: [...(item.tags || []), "rejected-approach"], createdAt, expiresAt: temporaryExpiry("discovery", createdAt, this.options.retention) }))
+        await persist(createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "Rejected approach: " + item.title, status: "rejected", body: item.detail, tags: [...(item.tags || []), "rejected-approach"], createdAt, expiresAt: temporaryExpiry("discovery", createdAt, this.options.retention) }), item)
       }
-      if (extraction.summary) {
-        const id = "session-" + createHash("sha256").update(project.key + "\n" + extraction.summary).digest("hex").slice(0, 20)
+      if (extraction.summary && !/memory\\.(?:search|read)|no matching shared memory|ftsCount|recordCount|health\\.ok|diagnostic report/i.test(extraction.summary)) {
+        const id = "session-" + createHash("sha256").update(project.key + "\n" + normalizeKnowledge(extraction.summary)).digest("hex").slice(0, 20)
         await persist(createRecord({ id, type: "session_summary", project: project.name, projectKey: project.key, title: "Session summary: " + extraction.summary.slice(0, 80), status: "captured", body: extraction.summary.slice(0, 4500), tags: ["session", "summary"], createdAt, expiresAt: temporaryExpiry("session_summary", createdAt, this.options.retention) }))
       }
       if (files.length) await this.safeIndex(indexed, project)
@@ -131,6 +156,9 @@ export class MemoryService {
     const payload = toRecordPayload(record)
     const previous = await this.store.getRecord(payload.id, { includeExpired: true })
     if (previous && payload.type === "decision" && ["accepted", "superseded", "rejected"].includes(previous.status)) {
+      return { changed: false, record: previous, preserved: true, file: previous.path }
+    }
+    if (previous && recordsEquivalent(previous, payload)) {
       return { changed: false, record: previous, preserved: true, file: previous.path }
     }
     return this.store.upsertRecord(payload)
@@ -256,10 +284,17 @@ export class MemoryService {
     catch (error) { this.logger("warn", "Global index projection failed", { message: error.message }) }
   }
 
-  async search({ query, projectKey, scope = "project", limit, type = null, status = null } = {}) {
+  async search({ query, projectKey, scope = "project", limit, type = null, status = null, excludeProjectKeys = [] } = {}) {
     await this.assertActiveStore()
     await this.detectAndPersistConflicts(projectKey)
-    const hits = await this.searchProvider.search({ query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status })
+    const excludedProjects = [...new Set([
+      ...(this.options.privacy?.excludeProjectKeys || []),
+      ...(Array.isArray(excludeProjectKeys) ? excludeProjectKeys : [])
+    ])]
+    const hits = await this.searchProvider.search({
+      query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status,
+      excludeProjectKeys: excludedProjects
+    })
     const conflicts = await this.listConflicts(projectKey)
     for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))
@@ -370,3 +405,103 @@ export function classifyDecisionPair(a, b) {
   return { kind: "compatible", explanation: "The proposal appears additive or materially distinct." }
 }
 function normalize(value) { return String(value || "").toLowerCase().replace(/^## (decision|rationale)[\s\S]*?\n/gm, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim() }
+
+
+function sourceProvenance(item, sourceMap = {}) {
+  return [...new Set((Array.isArray(item?.sourceRefs) ? item.sourceRefs : [])
+    .filter((ref) => typeof ref === "string" && ref.length <= 12))]
+    .slice(0, 8)
+    .map((ref) => {
+      const source = sourceMap[ref];
+      return {
+        ref,
+        role: typeof source === "string" ? source : source?.role || "unknown",
+        ...(source?.contentHash ? { contentHash: source.contentHash } : {})
+      };
+    });
+}
+
+function normalizeKnowledge(value) {
+  return String(value || "").toLowerCase().normalize("NFKC")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+}
+
+function decisionText(body) {
+  const match = String(body || "").match(/^## Decision\s*\n([\s\S]*?)(?=\n\n## |$)/);
+  return match ? match[1] : body;
+}
+
+function knowledgeTokens(value) {
+  return new Set(normalizeKnowledge(value).split(" ").filter((word) => word.length > 2));
+}
+
+function tokenSimilarity(left, right) {
+  const a = knowledgeTokens(left), b = knowledgeTokens(right);
+  if (!a.size || !b.size) return 0;
+  let intersection = 0;
+  for (const token of a) if (b.has(token)) intersection++;
+  return intersection / (a.size + b.size - intersection);
+}
+
+function findKnowledgeMatch(records, candidate, item) {
+  const candidateProjectKey = candidate.projectKey || candidate.project_key;
+  const candidates = records.filter((record) =>
+    record.projectKey === candidateProjectKey && record.type === candidate.type &&
+    record.visibility === "shared" &&
+    !(record.type === "decision" && ["accepted", "superseded", "rejected"].includes(record.status))
+  );
+  const subjectKey = normalizeSubjectKey(item?.subjectKey);
+  if (candidate.type === "decision") {
+    const decision = normalizeKnowledge(decisionText(candidate.body));
+    return candidates.find((record) =>
+      normalizeSubjectKey(record.subjectKey) === subjectKey &&
+      normalizeKnowledge(decisionText(record.body)) === decision
+    ) || null;
+  }
+  if (subjectKey) {
+    // An explicit semantic key is the caller's identity boundary. Do not
+    // merge a differently keyed fact merely because its prose is similar.
+    return candidates.find((record) =>
+      normalizeSubjectKey(record.subjectKey || record.metadata?.semantic_key) === subjectKey
+    ) || null;
+  }
+  // Body similarity is only a fallback when no stable subject identity exists.
+  return candidates.find((record) => tokenSimilarity(record.body, candidate.body) >= 0.82) || null;
+}
+
+function mergeKnowledgeRecord(previous, incoming) {
+  const previousMetadata = previous.metadata || {};
+  const incomingMetadata = incoming.metadata || {};
+  const previousSources = previousMetadata.provenance?.sourceRefs || [];
+  const incomingSources = incomingMetadata.provenance?.sourceRefs || [];
+  const sources = [...new Map([...previousSources, ...incomingSources]
+    .map((source) => [source.ref + ":" + source.role, source])).values()].slice(-16);
+  if (recordsEquivalent(previous, incoming)) {
+    return { ...previous, metadata: { ...previousMetadata, provenance: { sourceRefs: sources } } };
+  }
+  const history = [...(Array.isArray(previousMetadata.history) ? previousMetadata.history : []), {
+    title: previous.title, body: previous.body, status: previous.status,
+    updatedAt: previous.updatedAt instanceof Date ? previous.updatedAt.toISOString() : previous.updatedAt
+  }].slice(-10);
+  return {
+    ...incoming, id: previous.id,
+    createdAt: previous.createdAt || incoming.createdAt,
+    updatedAt: new Date(),
+    metadata: {
+      ...previousMetadata, ...incomingMetadata, history,
+      provenance: { sourceRefs: sources }
+    }
+  };
+}
+
+function recordsEquivalent(previous, incoming) {
+  const left = toRecordPayload(previous), right = toRecordPayload(incoming);
+  return left.type === right.type && left.status === right.status &&
+    left.visibility === right.visibility && left.expires_at === right.expires_at && normalizeKnowledge(left.body) === normalizeKnowledge(right.body) &&
+    JSON.stringify([...left.tags].sort()) === JSON.stringify([...right.tags].sort());
+}
+
+function isActionableOpenItem(value) {
+  return /\b(?:blocker|blocked|pending|todo|follow[- ]?up|remaining|still needs? to|must still|awaiting|not yet (?:implemented|resolved|tested)|open project task|requires? implementation)\b/i.test(String(value || "")) ||
+    /(?:do zrobienia|pozostało|pozostaje|nadal (?:trzeba|wymaga)|oczekuje na|blokuje|zablokowane)/i.test(String(value || ""));
+}

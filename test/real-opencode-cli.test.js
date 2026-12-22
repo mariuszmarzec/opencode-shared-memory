@@ -166,6 +166,106 @@ test("real OpenCode CLI loads the plugin and resolves a shared SQLite conflict a
   assert.ok(approveRequest?.toolNames.length > 0)
 })
 
+
+test("real OpenCode CLI automatically captures Project A knowledge into Bun SQLite and injects it in fresh Project B", {
+  timeout: 300000,
+  skip: cliAvailable ? false : "Install OpenCode V2 CLI or set OPENCODE_BIN to run the real-CLI integration test."
+}, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "shared-memory-cross-project-cli-"))
+  const servers = []
+  let mock
+  t.after(async () => {
+    await Promise.all(servers.map(stopServer))
+    await mock?.close()
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+
+  const projectA = path.join(root, "project-a-importer")
+  const projectB = path.join(root, "project-b-importer")
+  await fs.mkdir(projectA, { recursive: true })
+  await fs.mkdir(projectB, { recursive: true })
+  const identityA = await resolveProject(projectA)
+  const identityB = await resolveProject(projectB)
+  assert.notEqual(identityA.key, identityB.key, "the test requires two genuinely distinct project keys")
+
+  const storagePath = path.join(root, "shared-memory-files")
+  const sqlitePath = path.join(root, "shared-memory.sqlite")
+  const expectedSourceRecord = createRecord({
+    type: "constraint", project: identityA.name, projectKey: identityA.key,
+    title: "Importer cross-project contract", status: "observed",
+    body: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint. Source input files are read-only and checkpoint writes use atomic replacement.",
+    tags: ["importer", "cross-project-e2e"]
+  })
+  mock = await startMockOpenAIProvider({
+    sourceProjectKey: identityA.key,
+    sourceProjectName: identityA.name,
+    sourceRecordId: expectedSourceRecord.id
+  })
+  const common = { storagePath, sqlitePath, mockUrl: mock.url, captureEnabled: true }
+
+  const sourceServer = await startOpenCodeServer("project-a-source", projectA, root, common)
+  servers.push(sourceServer)
+  const capturePrompt = [
+    "Importer task requirements: preserve batch size 37, use checkpoint filename amber-orbit.checkpoint,",
+    "never modify source input files, and write checkpoint updates with atomic replacement.",
+    "This deterministic integration scenario verifies that completed work is captured automatically.",
+    "SM_E2E:CAPTURE_SOURCE"
+  ].join(" ")
+  const sourceResult = await runOpenCode(sourceServer, projectA, capturePrompt)
+  expectOutput(sourceResult, "CAPTURE_RUN_COMPLETED", serverLogs(sourceServer))
+  await stopServer(sourceServer)
+  assert.ok(mock.completed.some((item) => item.kind === "MEMORY_EXTRACTION"),
+    "terminal capture must invoke the configured deterministic extraction model")
+
+  const captured = await waitForCapturedRecord(sqlitePath, identityA.key, expectedSourceRecord.id)
+  assert.equal(captured.status, "observed")
+  assert.match(captured.body, /batch size (?:is )?37/)
+  assert.match(captured.body, /amber-orbit\.checkpoint/)
+  assert.ok(captured.metadata.provenance?.sourceRefs?.length,
+    "captured record must retain source-message role provenance")
+  assert.ok(captured.metadata.provenance.sourceRefs[0].contentHash,
+    "source provenance must include a one-way hash, not the transcript text")
+
+  // Start a completely fresh OpenCode process in a different project directory.
+  const targetServer = await startOpenCodeServer("project-b-target", projectB, root, {
+    ...common,
+    captureEnabled: false
+  })
+  servers.push(targetServer)
+  const targetResult = await runOpenCode(targetServer, projectB,
+    "batch size 37 checkpoint importer\nSM_E2E:VERIFY_CROSS_PROJECT")
+  expectOutput(targetResult, "CROSS_PROJECT_CONTEXT_OK", serverLogs(targetServer))
+  const verification = mock.completed.find((item) => item.kind === "VERIFY_CROSS_PROJECT" && item.ok)
+  assert.ok(verification?.ok, "fresh Project B process must receive Project A's sourced record")
+  assert.ok(verification.context.includes("project_key=" + identityA.key))
+  assert.ok(verification.context.includes("id=" + expectedSourceRecord.id))
+  assert.ok(verification.context.includes("source=cross-project"))
+})
+
+async function waitForCapturedRecord(sqlitePath, projectKey, recordId) {
+  const deadline = Date.now() + 45000
+  let lastError = "record not written yet"
+  while (Date.now() < deadline) {
+    let store
+    try {
+      store = new SqliteMemoryStore(sqlitePath, { readonly: true })
+      await store.initialize()
+      const records = await store.listRecords({
+        projectKey, scope: "project", includeExpired: true, visibility: "shared"
+      })
+      const record = records.find((item) => item.id === recordId && item.projectKey === projectKey)
+      await store.close()
+      store = null
+      if (record) return record
+    } catch (error) {
+      lastError = error.message
+      await store?.close().catch(() => {})
+    }
+    await sleep(250)
+  }
+  throw new Error("Automatic capture did not persist the expected record: " + lastError)
+}
+
 async function createSameOriginWorktrees(root) {
   const bare = path.join(root, "origin.git")
   const seed = path.join(root, "seed")
@@ -298,8 +398,10 @@ function createOpenCodeEnv(home, common) {
         storagePath: common.storagePath,
         storage: { provider: "sqlite", sqlitePath: common.sqlitePath },
         search: { provider: "fts5" },
-        capture: { enabled: false },
-        llm: { providerID: "", modelID: "" },
+        capture: { enabled: Boolean(common.captureEnabled) },
+        llm: common.captureEnabled
+          ? { providerID: "e2e", modelID: "mock" }
+          : { providerID: "", modelID: "" },
         privacy: {
           excludeAgents: [],
           excludeDirectoryPatterns: [],
@@ -392,7 +494,7 @@ function expectOutput(result, expected, diagnostics = "") {
     "\nSTDERR:\n" + result.stderr + "\nSERVER DIAGNOSTICS:\n" + diagnostics)
 }
 
-async function startMockOpenAIProvider() {
+async function startMockOpenAIProvider(expected = {}) {
   const observations = { requests: [], completed: [] }
   let callNumber = 0
 
@@ -423,6 +525,45 @@ async function startMockOpenAIProvider() {
         toolOutput: toolMessages.map((item) => flattenContent(item.content)).join("\n")
       }
       observations.requests.push(requestInfo)
+
+      const fullRequestText = messages.map((item) => flattenContent(item.content)).join("\\n")
+      if (fullRequestText.includes("You are a conservative project-memory extraction component.")) {
+        observations.completed.push({ kind: "MEMORY_EXTRACTION", prompt: userText })
+        const extraction = {
+          summary: "",
+          decisions: [],
+          constraints: [{
+            title: "Importer cross-project contract",
+            detail: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint. Source input files are read-only and checkpoint writes use atomic replacement.",
+            subjectKey: "importer-cross-project-contract",
+            sourceRefs: ["m1"],
+            tags: ["importer", "cross-project-e2e"]
+          }],
+          discoveries: [],
+          unresolved: [],
+          rejectedApproaches: []
+        }
+        sendCompletion(res, body, JSON.stringify(extraction))
+        return
+      }
+
+      if (marker?.kind === "CAPTURE_SOURCE") {
+        observations.completed.push({ kind: marker.kind })
+        sendCompletion(res, body, "CAPTURE_RUN_COMPLETED")
+        return
+      }
+
+      if (marker?.kind === "VERIFY_CROSS_PROJECT") {
+        const ok = systemText.includes("source_project=" + expected.sourceProjectName) &&
+          systemText.includes("project_key=" + expected.sourceProjectKey) &&
+          systemText.includes("id=" + expected.sourceRecordId) &&
+          systemText.includes("type=constraint") && systemText.includes("status=observed") &&
+          systemText.includes("batch size is 37") && systemText.includes("amber-orbit.checkpoint") &&
+          systemText.includes("source=cross-project")
+        observations.completed.push({ kind: marker.kind, context: systemText, ok })
+        sendCompletion(res, body, ok ? "CROSS_PROJECT_CONTEXT_OK" : "CROSS_PROJECT_CONTEXT_MISSING")
+        return
+      }
 
       if (!marker) {
         sendCompletion(res, body, "UNRECOGNIZED_E2E_PROMPT")
@@ -508,6 +649,8 @@ async function startMockOpenAIProvider() {
 
 function parseMarker(text) {
   if (String(text || "").trim() === "SQLite") return { kind: "VERIFY_CONTEXT", conflictId: "SQLite", version: null }
+  if (String(text || "").includes("SM_E2E:CAPTURE_SOURCE")) return { kind: "CAPTURE_SOURCE", conflictId: "", version: null }
+  if (String(text || "").includes("SM_E2E:VERIFY_CROSS_PROJECT")) return { kind: "VERIFY_CROSS_PROJECT", conflictId: "", version: null }
   const match = String(text || "").match(/SM_E2E:(READ|APPROVE|REPLAY|STALE|VERIFY_CONTEXT):([a-z0-9._-]+)(?::(\d+))?/i)
   if (!match) return null
   return {

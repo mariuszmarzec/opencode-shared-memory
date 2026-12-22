@@ -47,8 +47,10 @@ See [storage migration and rollback](docs/storage-migration.md) for safety behav
 
 ## Memory lifecycle
 
-- A configured OpenCode model extracts decisions, constraints, discoveries and short session summaries.
+- After eligible terminal events, a configured OpenCode model extracts durable knowledge from a bounded multi-turn conversation; operational search/diagnostic noise is filtered.
 - Extraction creates proposals only. Accepted decisions change only after explicit conflict resolution.
+- Repeated knowledge is deduplicated; changed non-decision facts retain stable IDs and bounded history with message-role provenance.
+- The context hook automatically retrieves a few relevant shared records from the current project, other projects and global memory, with source project and decision status clearly labelled.
 - `memory.search`, `memory.read` and conflict tools expose full records when needed.
 - Memory lifetime is configurable per category; temporary records default to 60 days.
 - Accepted decisions, constraints, conventions and architecture records do not expire.

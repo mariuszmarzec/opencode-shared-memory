@@ -36,7 +36,7 @@ async function host(t, provider, overrides = {}) {
     return JSON.stringify({
       summary: "",
       decisions: [],
-      constraints: [{ title: snapshot, detail: "Synthetic lifecycle memory contains the searchable token lifecycle-token and is shared across isolated sessions.", tags: ["synthetic", "lifecycle"] }],
+      constraints: [{ title: snapshot, detail: "Synthetic lifecycle memory contains the searchable token lifecycle-token and is shared across isolated sessions. Capture identity: " + snapshot + ".", subjectKey: "lifecycle-" + snapshot.toLowerCase().replace(/ /g, "-"), tags: ["synthetic", "lifecycle"] }],
       discoveries: [], unresolved: [], rejectedApproaches: []
     })
   }
@@ -503,3 +503,95 @@ test("retention cleanup runs after the accepted terminal capture for each storag
     }
   }
 })
+
+
+for (const provider of ["markdown", "sqlite"]) {
+  test("automatic context injection retrieves cross-project and global records with provenance and privacy (" + provider + ")", async (t) => {
+    const h = await host(t, provider, {
+      options: { privacy: { excludeProjectKeys: ["project-excluded"] } }
+    })
+    const sourceDirectory = pathJoin(h.root, "project-a-importer")
+    await fs.mkdir(sourceDirectory, { recursive: true })
+    const sourceProject = await resolveProject(sourceDirectory)
+    const sourceRecord = createRecord({
+      id: "cross-project-record-a",
+      type: "constraint",
+      project: sourceProject.name,
+      projectKey: sourceProject.key,
+      title: "Importer batch and checkpoint requirements",
+      status: "observed",
+      body: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint."
+    })
+    const globalRecord = createRecord({
+      id: "global-importer-contract",
+      type: "constraint",
+      project: "global",
+      projectKey: "global",
+      scope: "global",
+      title: "Global importer checkpoint convention",
+      body: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint."
+    })
+    const excludedRecord = createRecord({
+      id: "cross-project-excluded",
+      type: "constraint",
+      project: "Excluded project",
+      projectKey: "project-excluded",
+      title: "Excluded importer data",
+      body: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint."
+    })
+    const privateRecord = createRecord({
+      id: "cross-project-private",
+      type: "constraint",
+      project: "Private project",
+      projectKey: "project-private",
+      title: "Private importer data",
+      visibility: "private",
+      body: "Importer batch size is 37. The checkpoint file is amber-orbit.checkpoint."
+    })
+    const seedStore = provider === "sqlite"
+      ? new SqliteMemoryStore(h.sqlitePath)
+      : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+    await seedStore.initialize()
+    try {
+      for (const record of [sourceRecord, globalRecord, excludedRecord, privateRecord]) {
+        await seedStore.insertRecord(record)
+      }
+    } finally {
+      await seedStore.close?.()
+    }
+
+    const contextEvent = {
+      sessionID: "cross-project-context-" + provider,
+      messages: [{ role: "user", text: "batch size 37 checkpoint importer" }],
+      system: []
+    }
+    await h.hooks.get("context")(contextEvent)
+    const injected = contextEvent.system.map((item) => item.text).join("\\n")
+    assert.match(injected, /source_project=/)
+    assert.ok(injected.includes("project_key=" + sourceProject.key))
+    assert.ok(injected.includes("id=cross-project-record-a"))
+    assert.ok(injected.includes("type=constraint"))
+    assert.ok(injected.includes("status=observed"))
+    assert.match(injected, /Reference from another project only/)
+    assert.ok(injected.includes("id=global-importer-contract"))
+    assert.ok(!injected.includes("cross-project-excluded"))
+    assert.ok(!injected.includes("cross-project-private"))
+
+    const verificationStore = provider === "sqlite"
+      ? new SqliteMemoryStore(h.sqlitePath, { readonly: true })
+      : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+    await verificationStore.initialize()
+    try {
+      const unchanged = await verificationStore.getRecord(sourceRecord.id)
+      assert.equal(unchanged.projectKey, sourceProject.key)
+      assert.equal(unchanged.status, "observed")
+    } finally {
+      await verificationStore.close?.()
+    }
+    await h.cleanup()
+  })
+}
+
+function pathJoin(...parts) {
+  return parts.join("/").replace(/\\/g, "/")
+}
