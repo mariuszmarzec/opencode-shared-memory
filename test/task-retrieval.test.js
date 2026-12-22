@@ -24,7 +24,7 @@ test("task retrieval keeps the deterministic query and adds independent related-
   assert.deepEqual(queries, [
     "improve sqlite cache invalidation index",
     "database cache eviction lifecycle",
-    "session index invalidation"
+    "index invalidation"
   ]);
 });
 
