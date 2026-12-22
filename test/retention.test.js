@@ -38,7 +38,7 @@ test("zero, null and never disable expiry; invalid values use defaults", () => {
   assert.equal(options.retention.discoveriesDays, 0)
   assert.equal(options.retention.unresolvedDays, 0)
   assert.equal(options.retention.proposedDecisionsDays, 0)
-  assert.equal(options.retention.sessionSummariesDays, 60)
+  assert.equal(options.retention.sessionSummariesDays, 30)
 })
 
 test("accepted decisions and durable constraints never expire", () => {
