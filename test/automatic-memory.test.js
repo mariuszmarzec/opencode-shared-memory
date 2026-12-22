@@ -4,12 +4,24 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { MemoryExtractor } from "../src/extraction/extract-memory.js"
+import { buildRetrievalQuery, hasCrossProjectIntent } from "../src/utils/messages.js"
 import { FilesystemStorage } from "../src/providers/storage/filesystem-storage.js"
 import { SqliteMemoryStore } from "../src/providers/storage/sqlite-memory-store.js"
 import { Fts5SearchProvider } from "../src/providers/search/fts5-search.js"
 import { MemoryService } from "../src/memory-service.js"
 import { resolveOptions } from "../src/config/options.js"
 import { createRecord } from "../src/utils/records.js"
+
+test("automatic retrieval ignores tool and side-effect instructions and extracts the actual question", () => {
+  const prompt = "Nie wywołuj memory_search, memory_read ani żadnych narzędzi pamięci. " +
+    "Korzystaj wyłącznie z wiedzy automatycznie dostarczonej w kontekście tej sesji. " +
+    "Jakie wymagania dotyczą obsługi Allegro zostały ustalone w innym projekcie? " +
+    "Podaj konkretnie obsługiwane operacje i nazwę projektu źródłowego. " +
+    "Nie zapisuj niczego i nie zmieniaj plików."
+
+  assert.equal(buildRetrievalQuery(prompt), "allegro")
+  assert.equal(hasCrossProjectIntent(prompt), true)
+})
 
 test("multi-turn extraction preserves earlier requirements and filters retrieval diagnostics", async () => {
   const response = {

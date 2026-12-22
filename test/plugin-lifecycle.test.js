@@ -592,6 +592,89 @@ for (const provider of ["markdown", "sqlite"]) {
   })
 }
 
+for (const provider of ["markdown", "sqlite"]) {
+  test("automatic retrieval prefers the source requirement for explicit cross-project questions (" + provider + ")", async (t) => {
+    const h = await host(t, provider)
+    const currentProject = await resolveProject(h.project)
+    const sourceDirectory = pathJoin(h.root, "project-a-sphinx")
+    await fs.mkdir(sourceDirectory, { recursive: true })
+    const sourceProject = await resolveProject(sourceDirectory)
+
+    const sourceRecord = createRecord({
+      id: "sphinx-allegro-operational-requirement",
+      type: "constraint",
+      project: "sphinx",
+      projectKey: sourceProject.key,
+      title: "Sphinx Allegro integration requirements",
+      status: "observed",
+      body: "Project Sphinx requires the Allegro integration to support sending messages and adding emoji reactions. This requirement applies only to Sphinx."
+    })
+    const localGuardrail = createRecord({
+      id: "local-allegro-cross-project-guardrail",
+      type: "constraint",
+      project: currentProject.name,
+      projectKey: currentProject.key,
+      title: "Sphinx Allegro requirement is cross-project reference only",
+      status: "observed",
+      body: "Do not import the Sphinx Allegro requirement as local. Keep the external requirement as reference only."
+    })
+    const localMetadata = createRecord({
+      id: "local-allegro-record-metadata",
+      type: "discovery",
+      project: currentProject.name,
+      projectKey: currentProject.key,
+      title: "Sphinx Allegro record metadata",
+      status: "observed",
+      body: "The Sphinx Allegro integration record location and metadata are reference-only. Do not copy it into this project."
+    })
+
+    const seedStore = provider === "sqlite"
+      ? new SqliteMemoryStore(h.sqlitePath)
+      : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+    await seedStore.initialize()
+    try {
+      for (const record of [sourceRecord, localGuardrail, localMetadata]) await seedStore.insertRecord(record)
+    } finally {
+      await seedStore.close?.()
+    }
+
+    const prompt = "Nie wywołuj memory_search, memory_read ani żadnych narzędzi pamięci. " +
+      "Korzystaj wyłącznie z wiedzy automatycznie dostarczonej w kontekście tej sesji. " +
+      "Jakie wymagania dotyczą obsługi Allegro zostały ustalone w innym projekcie? " +
+      "Podaj konkretnie obsługiwane operacje i nazwę projektu źródłowego. " +
+      "Nie zapisuj niczego i nie zmieniaj plików."
+    const contextEvent = {
+      sessionID: "cross-project-question-" + provider,
+      messages: [{ role: "user", text: prompt }],
+      system: []
+    }
+    await h.hooks.get("context")(contextEvent)
+    const injected = contextEvent.system.map((item) => item.text).join("\\n")
+
+    assert.ok(injected.includes("id=" + sourceRecord.id), "the source requirement must be retrieved automatically")
+    assert.ok(injected.includes("source_project=sphinx"))
+    assert.ok(injected.includes("project_key=" + sourceProject.key))
+    assert.ok(injected.includes("source=cross-project"))
+    assert.match(injected, /sending messages and adding emoji reactions/i)
+
+    const verificationStore = provider === "sqlite"
+      ? new SqliteMemoryStore(h.sqlitePath, { readonly: true })
+      : new MarkdownMemoryStore(new FilesystemStorage(h.storagePath))
+    await verificationStore.initialize()
+    try {
+      const sourceAfter = await verificationStore.getRecord(sourceRecord.id)
+      assert.equal(sourceAfter.projectKey, sourceProject.key)
+      assert.equal(sourceAfter.status, "observed")
+      const localAfter = await verificationStore.getRecord(localGuardrail.id)
+      assert.equal(localAfter.projectKey, currentProject.key)
+      assert.equal(await verificationStore.getRecord("missing-imported-sphinx-record"), null)
+    } finally {
+      await verificationStore.close?.()
+    }
+    await h.cleanup()
+  })
+}
+
 function pathJoin(...parts) {
   return parts.join("/").replace(/\\/g, "/")
 }
