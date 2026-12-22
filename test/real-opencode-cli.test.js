@@ -238,7 +238,7 @@ test("real OpenCode CLI automatically captures Project A knowledge into Bun SQLi
   const verification = mock.completed.find((item) => item.kind === "VERIFY_CROSS_PROJECT" && item.ok)
   assert.ok(verification?.ok, "fresh Project B process must receive Project A's sourced record")
   assert.ok(verification.context.includes("project_key=" + identityA.key))
-  assert.ok(verification.context.includes("id=cross-project-captured-importer-contract"))
+  assert.ok(verification.context.includes("id=" + expectedSourceRecord.id))
   assert.ok(verification.context.includes("source=cross-project"))
 })
 
