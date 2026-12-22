@@ -235,7 +235,7 @@ test("real OpenCode CLI automatically captures Project A knowledge into Bun SQLi
   const targetResult = await runOpenCode(targetServer, projectB,
     "batch size 37 checkpoint importer\nSM_E2E:VERIFY_CROSS_PROJECT")
   expectOutput(targetResult, "CROSS_PROJECT_CONTEXT_OK", serverLogs(targetServer))
-  const verification = mock.completed.find((item) => item.kind === "VERIFY_CROSS_PROJECT")
+  const verification = mock.completed.find((item) => item.kind === "VERIFY_CROSS_PROJECT" && item.ok)
   assert.ok(verification?.ok, "fresh Project B process must receive Project A's sourced record")
   assert.ok(verification.context.includes("project_key=" + identityA.key))
   assert.ok(verification.context.includes("id=cross-project-captured-importer-contract"))
