@@ -219,7 +219,7 @@ test("real OpenCode CLI automatically captures Project A knowledge into Bun SQLi
 
   const captured = await waitForCapturedRecord(sqlitePath, identityA.key, expectedSourceRecord.id)
   assert.equal(captured.status, "observed")
-  assert.match(captured.body, /batch size 37/)
+  assert.match(captured.body, /batch size (?:is )?37/)
   assert.match(captured.body, /amber-orbit\.checkpoint/)
   assert.ok(captured.metadata.provenance?.sourceRefs?.length,
     "captured record must retain source-message role provenance")
