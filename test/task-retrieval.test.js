@@ -12,7 +12,7 @@ test("task retrieval keeps the deterministic query and adds independent related-
         calls.push(prompt);
         return JSON.stringify([
           "database cache eviction lifecycle",
-          "session index invalidation",
+          "index invalidation",
           "database cache eviction lifecycle"
         ]);
       }
@@ -22,7 +22,7 @@ test("task retrieval keeps the deterministic query and adds independent related-
   assert.equal(calls.length, 1);
   assert.match(calls[0], /shared-memory/);
   assert.deepEqual(queries, [
-    "improve sqlite cache invalidation session",
+    "improve sqlite cache invalidation index",
     "database cache eviction lifecycle",
     "session index invalidation"
   ]);
