@@ -88,7 +88,7 @@ function isOperationalRetrievalClause(value) {
 }
 
 export function hasCrossProjectIntent(value) {
-  return /\b(?:another|other|different|cross[\s-]?project)\s+(?:project|repo|repository)\b|\b(?:inny|innym|innego|inne|innymi)\s+(?:projekt(?:u|ie|cie)?|repozytorium)\b|\bz\s+innego\s+projektu\b/iu.test(String(value || ""));
+  return /\b(?:another|other|different|cross[\s-]?project)\s+(?:project|repo|repository)\b|\b(?:inny|innym|innego|inne|innymi)\s+(?:projek\w*|repozytor\w*)\b|\bz\s+innego\s+projek\w*\b/iu.test(String(value || ""));
 }
 
 // FTS5 ANDs query terms. Extract the actual question before selecting terms:
