@@ -29,6 +29,7 @@ Add these options to the options object of the global plugin declaration in ~/.c
         },
         "context": {
           "autoRetrieveResults": 2,
+          "taskAwareRetrieval": true,
           "maxRetrievedChars": 1100
         }
       }
@@ -53,7 +54,7 @@ After an eligible terminal execution event, the plugin analyzes the bounded mult
 
 Extraction stores concise knowledge with message-role provenance, not full transcripts. All extracted decisions remain `proposed` until the user resolves the exact conflict. Unresolved records are limited to actionable tasks and blockers. Repeated or unchanged knowledge is deduplicated; a changed non-decision record keeps its ID and a bounded edit history.
 
-Automatic context retrieval searches the current prompt across the current project, explicitly shared records in other projects and global memory. Only the top `context.autoRetrieveResults` matches are injected, within `context.maxRetrievedChars`. Cross-project excerpts always show their original source project and are labelled reference-only. Search respects shared visibility, expiry and `privacy.excludeProjectKeys`; excluded projects are not automatically retrieved. FTS5 and Markdown search are lexical, not semantic/vector search.
+Automatic context retrieval searches the current prompt across the current project, explicitly shared records in other projects and global memory. By default, task-aware retrieval also asks the configured OpenCode memory model for up to three independent related-work search queries. These are cached per session and exact user prompt; planning is bounded to 1.8 seconds and falls back to the deterministic lexical query on any failure. Set `context.taskAwareRetrieval` to `false` to disable model-assisted expansion. Only the top `context.autoRetrieveResults` matches are injected, within `context.maxRetrievedChars`. Cross-project excerpts always show their original source project and are labelled reference-only. Search respects shared visibility, expiry and `privacy.excludeProjectKeys`; excluded projects are not automatically retrieved. FTS5 and Markdown search are lexical, not semantic/vector search.
 
 
 ## Memory lifetime
