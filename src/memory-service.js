@@ -217,12 +217,23 @@ export class MemoryService {
       const source = await this.read(sourceId, projectKey), target = await this.read(targetId, projectKey);
       if (!source || !target) throw new Error("Both linked records must be visible in the current memory scope");
       if (["supersedes", "contradicts"].includes(type) && (source.type !== "decision" || target.type !== "decision")) throw new Error(type + " relationships require two decision records");
+      if (type === "supersedes") {
+        if (source.status !== "accepted") throw new Error("The superseding decision must already be accepted");
+        if (source.subjectKey !== target.subjectKey) throw new Error("Superseding decisions must share the same subject key");
+        if (target.status === "superseded" && target.supersededBy === sourceId) return { linked: true, replayed: true };
+        if (target.status !== "accepted") throw new Error("Only an accepted decision can be explicitly superseded");
+      }
       const relationships = [...(source.metadata?.relationships || [])];
       if (relationships.some((item) => item.type === type && item.targetId === targetId)) return { linked: true, replayed: true };
       relationships.push({ type, targetId, evidence: String(evidence).slice(0, 240), createdAt: new Date().toISOString() });
       const updated = { ...source, metadata: { ...(source.metadata || {}), relationships }, updatedAt: new Date() };
-      await this.store.applyChanges({ upsertRecords: [updated] });
-      await this.safeIndex([updated], { key: source.projectKey, name: source.project });
+      const updates = [updated];
+      if (type === "supersedes") {
+        updated.supersedes = targetId;
+        updates.push({ ...target, status: "superseded", supersededBy: sourceId, expiresAt: null, updatedAt: new Date() });
+      }
+      await this.store.applyChanges({ upsertRecords: updates });
+      await this.safeIndex(updates, { key: source.projectKey, name: source.project });
       return { linked: true, replayed: false };
     }));
   }
