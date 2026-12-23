@@ -80,6 +80,23 @@ The Shared Memory `context` hook independently appends retrieval results to `eve
 
 Compatibility rule: never add DCP-specific message parsing or rely on DCP's private state format for durable capture. Keep the canonical OpenCode session API as the persistence boundary. The DCP integration regression test models a pruned request view and verifies that capture still uses canonical history.
 
+### Optional DCP tool-output protection
+
+OpenCode converts the `memory` namespace tool IDs to `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict` (namespace dots become underscores). DCP matches protected tool names with exact names or glob patterns. To keep explicit memory-tool results available to the model after pruning/compression, add the following entries to the existing `~/.config/opencode/dcp.jsonc`; merge them into the existing arrays rather than replacing unrelated settings:
+
+```jsonc
+{
+  "commands": { "protectedTools": ["memory_*"] },
+  "compress": { "protectedTools": ["memory_*"] },
+  "strategies": {
+    "deduplication": { "protectedTools": ["memory_*"] },
+    "purgeErrors": { "protectedTools": ["memory_*"] }
+  }
+}
+```
+
+`compress.protectedTools` appends protected tool outputs to compression summaries; the strategy and command lists protect those outputs from their respective pruning paths. This is optional operational configuration, not a Shared Memory runtime dependency. Shared Memory does not edit DCP's configuration automatically.
+
 ## Project identity
 
 Git projects use normalized `origin` remote URLs for project keys, including Git worktrees. Two independent worktrees with the same origin share a key; different remote URLs remain isolated. Non-Git folders use their absolute path.
