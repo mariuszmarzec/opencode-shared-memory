@@ -223,3 +223,56 @@ test("independent task queries retrieve earlier work without shared prompt wordi
   const hits = await service.search({ query: queries[1], projectKey: project.key, scope: "all" });
   assert.ok(hits.some((hit) => hit.id === priorWork.id));
 });
+
+test("contradicts links are reciprocal and visible as warnings from either search result", async (t) => {
+  const { service } = await createService(t);
+  const a = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Cache invalidation is synchronous", status: "accepted", subjectKey: "cache-invalidation-sync",
+    body: "## Decision\\nCache invalidation completes synchronously."
+  });
+  const b = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Cache invalidation is asynchronous", status: "accepted", subjectKey: "cache-invalidation-async",
+    body: "## Decision\\nCache invalidation completes asynchronously."
+  });
+  await service.store.insertRecord(a);
+  await service.store.insertRecord(b);
+  const linked = await service.linkRecords({
+    sourceId: a.id, targetId: b.id, type: "contradicts",
+    evidence: "These two accepted cache behaviors cannot both hold."
+  }, project.key);
+  assert.equal(linked.linked, true);
+  assert.ok((await service.read(a.id, project.key)).metadata.relationships.some((item) => item.type === "contradicts" && item.targetId === b.id));
+  assert.ok((await service.read(b.id, project.key)).metadata.relationships.some((item) => item.type === "contradicts" && item.targetId === a.id));
+  const hits = await service.search({ query: "Cache invalidation", projectKey: project.key, scope: "project", limit: 10 });
+  for (const id of [a.id, b.id]) {
+    const hit = hits.find((item) => item.id === id);
+    assert.ok(hit, "both contradictory decisions remain discoverable for review");
+    assert.ok(hit.relationshipWarnings.some((warning) => warning.includes("CONTRADICTS")));
+  }
+});
+
+test("superseded decisions are explicitly warned against in search results", async (t) => {
+  const { service } = await createService(t);
+  const previous = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Old session cache policy", status: "accepted", subjectKey: "session-cache",
+    body: "## Decision\\nUse the old session cache."
+  });
+  const current = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Current session cache policy", status: "accepted", subjectKey: "session-cache",
+    body: "## Decision\\nUse the new session cache."
+  });
+  await service.store.insertRecord(previous);
+  await service.store.insertRecord(current);
+  await service.linkRecords({
+    sourceId: current.id, targetId: previous.id, type: "supersedes",
+    evidence: "The user approved replacing the previous cache policy."
+  }, project.key);
+  const hits = await service.search({ query: "Old session cache policy", projectKey: project.key, scope: "project" });
+  const stale = hits.find((item) => item.id === previous.id);
+  assert.ok(stale);
+  assert.ok(stale.relationshipWarnings.some((warning) => warning.includes("SUPERSEDED")));
+});
