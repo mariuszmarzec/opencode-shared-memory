@@ -15,11 +15,11 @@ Add these options to the options object of the global plugin declaration in ~/.c
           "modelID": "YOUR_CHEAP_MODEL_ID"
         },
         "retention": {
-          "sessionSummariesDays": 60,
-          "discoveriesDays": 60,
-          "unresolvedDays": 60,
-          "proposedDecisionsDays": 60,
-          "cleanupIntervalHours": 24
+          "sessionSummariesDays": 30,
+          "discoveriesDays": 180,
+          "unresolvedDays": 30,
+          "proposedDecisionsDays": 90,
+          "cleanupIntervalHours": 12
         },
         "privacy": {
           "excludeAgents": ["manul"],
@@ -58,17 +58,17 @@ Automatic context retrieval searches the current prompt across the current proje
 
 ## Memory lifetime
 
-Temporary memory categories have separate configurable lifetimes, in days:
+Temporary memory categories have separate configurable lifetimes, in days. Defaults favor keeping useful discoveries while pruning short-lived session context and stale blockers:
 
 | Option | Applies to | Default |
 |---|---|---:|
-| retention.sessionSummariesDays | Summaries of completed sessions | 60 |
-| retention.discoveriesDays | Discoveries and rejected approaches | 60 |
-| retention.unresolvedDays | Open questions and unresolved work | 60 |
-| retention.proposedDecisionsDays | Decisions not explicitly accepted by the user | 60 |
-| retention.cleanupIntervalHours | Maximum interval between cleanup checks | 24 |
+| retention.sessionSummariesDays | Summaries of completed sessions | 30 |
+| retention.discoveriesDays | Discoveries and rejected approaches | 180 |
+| retention.unresolvedDays | Open questions and unresolved work | 30 |
+| retention.proposedDecisionsDays | Decisions not explicitly accepted by the user | 90 |
+| retention.cleanupIntervalHours | Maximum interval between cleanup checks | 12 |
 
-Set a Days value to a positive integer to choose the lifetime. Set it to 0, null, or "never" to disable automatic expiry for that category.
+SQLite has no practical need for an application-level hard size cap for this workload; keep durable knowledge, expire temporary records by category, and monitor database size/health with `opencode-shared-memory storage status`. Set a Days value to a positive integer to choose the lifetime. Set it to 0, null, or "never" to disable automatic expiry for that category.
 
 Changes apply retroactively to records that still exist. At startup and during cleanup, the plugin recalculates expires_at from each record's original created_at using the current configuration. Shortening retention can delete older records at the next cleanup; extending retention can preserve records that have not yet been removed.
 
