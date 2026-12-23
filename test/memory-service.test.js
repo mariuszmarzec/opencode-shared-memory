@@ -176,7 +176,7 @@ test("relationship links reject unsupported targets and insufficient evidence", 
 test("task identity ranking boosts matching paths without excluding cross-project memory", async (t) => {
   const { service } = await createService(t);
   const local = createRecord({
-    type: "discovery", project: project.name, projectKey: project.key,
+    type: "discovery", id: "local-cache-record", project: project.name, projectKey: project.key,
     title: "Cache worker implementation", body: "Cache worker implementation detail.",
     metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.2 }
   });
@@ -186,7 +186,7 @@ test("task identity ranking boosts matching paths without excluding cross-projec
     metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.8 }
   });
   const unrelated = createRecord({
-    type: "discovery", project: project.name, projectKey: project.key,
+    type: "discovery", id: "unrelated-cache-record", project: project.name, projectKey: project.key,
     title: "Cache worker implementation", body: "Cache worker implementation detail.",
     metadata: { taskSignals: { paths: ["src/other/worker.js"], symbols: ["otherworker"] }, confidence: 0.8 }
   });
