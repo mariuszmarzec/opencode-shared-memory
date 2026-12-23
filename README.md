@@ -75,6 +75,46 @@ Do not silently choose a backend. If the user has no preference, recommend Markd
 
 For an **existing** installation, inspect and preserve its current backend. A routine plugin update must not switch or migrate storage and should not ask the user to choose again. If the user explicitly requests a backend change, explain the migration and use the guarded storage CLI workflow below.
 
+### Optional DCP integration hardening (ask the user)
+
+Shared Memory works without DCP and **does not require any DCP configuration changes**. If DCP is not installed or enabled, skip this section.
+
+When both plugins are used together, protecting Shared Memory's tools from DCP pruning/compression is a recommended hardening step. It is optional: the durable capture path reads canonical OpenCode session history, so Shared Memory does not depend on DCP preserving the model's request-context view.
+
+**Installation-agent requirement:** after configuring Shared Memory, check whether DCP is installed/enabled. If it is, explicitly offer this optional hardening step and ask the user whether they want you to apply it. Do not silently edit DCP configuration, and do not treat declining as an installation failure. Suggested prompt:
+
+> Shared Memory works without changing DCP. I found DCP enabled, so I can optionally protect Shared Memory tool calls from DCP pruning and compression. Would you like me to add this protection to your DCP configuration?
+
+If the user agrees:
+
+1. Inspect the existing DCP configuration at `~/.config/opencode/dcp.jsonc` (or the actual config path used by that installation). Do not assume the file or its current contents.
+2. Merge the `memory_*` entries into the existing arrays below. Preserve all existing settings and protected-tool entries; do not replace the file or overwrite unrelated configuration.
+3. If a section or array is absent, add only the required section/array. If the configuration uses a different valid structure or cannot be safely edited, explain the proposed change and ask before proceeding.
+4. Show the user what changed, then ask them to restart/reload OpenCode if required by their setup.
+
+Example of the resulting DCP settings (illustrative; merge these entries into the user's existing file rather than copying this as a replacement):
+
+```jsonc
+{
+  "commands": {
+    "protectedTools": ["memory_*"]
+  },
+  "compress": {
+    "protectedTools": ["memory_*"]
+  },
+  "strategies": {
+    "deduplication": {
+      "protectedTools": ["memory_*"]
+    },
+    "purgeErrors": {
+      "protectedTools": ["memory_*"]
+    }
+  }
+}
+```
+
+The `memory_*` glob covers OpenCode's flattened tool names, including `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict`. It protects them in DCP's command pruning, compression, deduplication and error-purging strategies. Do not add this configuration to Shared Memory's own plugin options; it belongs to DCP's configuration.
+
 ## Storage CLI
 
 The package exposes `opencode-shared-memory`:
@@ -106,7 +146,6 @@ See [storage migration and rollback](docs/storage-migration.md) for safety behav
 - The context hook automatically retrieves a few relevant shared records from the current project, other projects and global memory, with source project and decision status clearly labelled.
 - Durable capture reads canonical session history through OpenCode's session API, not a transformed request-context view from another plugin.
 - DCP can prune or compress messages sent to the model without making that pruned view the source of truth for Shared Memory. Assistant text events only supplement content not yet reflected in the canonical snapshot.
-  - Optional DCP hardening: add `memory_*` to DCP's `commands.protectedTools`, `compress.protectedTools`, `strategies.deduplication.protectedTools` and `strategies.purgeErrors.protectedTools` in `~/.config/opencode/dcp.jsonc`. OpenCode exposes namespaced tools as `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict`; the glob protects all of them from DCP pruning and preserves their outputs in compression summaries.
 - `memory.search`, `memory.read` and conflict tools expose full records when needed.
 - Memory lifetime is configurable per category; temporary records use the retention defaults below.
 - Accepted decisions, constraints, conventions and architecture records do not expire.
