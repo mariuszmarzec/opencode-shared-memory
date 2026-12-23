@@ -133,3 +133,6 @@ Memory records may carry a bounded `metadata.relationships` list. Supported dire
 
 
 The permission-gated `memory.link` tool creates evidence-backed directed relationships. `depends_on`, `implements` and `contradicts` add metadata edges; `supersedes` requires two accepted decisions with the same subject key and atomically marks the target as superseded while recording the reverse pointer. It cannot accept a proposal; proposals still require the explicit conflict-resolution flow. Accepted decisions receive a minimum confidence score of 0.8 because their status records explicit user approval.
+
+
+Contradictions are symmetric and recorded on both decisions so search from either side surfaces the same warning. Manual `memory.search` and automatic context injection both show relationship warnings. A contradicted decision remains discoverable for comparison, but an explicit link does not determine which side is authoritative. Superseded and rejected records also carry direct warnings in search output; they must not be used as current approved decisions.
