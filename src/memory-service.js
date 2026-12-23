@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import path from "node:path"
 import {
   createRecord, createConflict, parseRecord, parseConflict, serializeRecord,
-  temporaryExpiry, normalizeSubjectKey, toRecordPayload, recordRelativePath
+  temporaryExpiry, normalizeSubjectKey, toRecordPayload, recordRelativePath, RELATIONSHIP_TYPES
 } from "./utils/records.js"
 import { renderGlobalIndex, renderProjectIndex } from "./context/index-renderer.js"
 import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.js"
@@ -207,6 +207,24 @@ export class MemoryService {
       }
       return output
     })))
+  }
+
+  async linkRecords({ sourceId, targetId, type, evidence }, projectKey) {
+    if (!RELATIONSHIP_TYPES.has(type)) throw new Error("Unsupported memory relationship type");
+    if (!evidence || String(evidence).trim().length < 8) throw new Error("Relationship evidence is required");
+    if (!sourceId || !targetId || sourceId === targetId) throw new Error("Two distinct memory record IDs are required");
+    return this.withStorageWriteLock(() => this.withProjectLock(projectKey || "global", async () => {
+      const source = await this.read(sourceId, projectKey), target = await this.read(targetId, projectKey);
+      if (!source || !target) throw new Error("Both linked records must be visible in the current memory scope");
+      if (["supersedes", "contradicts"].includes(type) && (source.type !== "decision" || target.type !== "decision")) throw new Error(type + " relationships require two decision records");
+      const relationships = [...(source.metadata?.relationships || [])];
+      if (relationships.some((item) => item.type === type && item.targetId === targetId)) return { linked: true, replayed: true };
+      relationships.push({ type, targetId, evidence: String(evidence).slice(0, 240), createdAt: new Date().toISOString() });
+      const updated = { ...source, metadata: { ...(source.metadata || {}), relationships }, updatedAt: new Date() };
+      await this.store.applyChanges({ upsertRecords: [updated] });
+      await this.safeIndex([updated], { key: source.projectKey, name: source.project });
+      return { linked: true, replayed: false };
+    }));
   }
 
   async read(id, key = null) {

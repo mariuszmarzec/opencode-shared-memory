@@ -214,6 +214,18 @@ export default Plugin.define({
         }
       });
       editor.add({
+        name: "link",
+        description: "Create an evidence-backed directed relationship between accessible memory records. Relationship metadata does not itself approve or supersede a decision.",
+        input: { type: "object", properties: { sourceId: { type: "string", minLength: 3, maxLength: 160 }, targetId: { type: "string", minLength: 3, maxLength: 160 }, relationship: { type: "string", enum: ["depends_on", "supersedes", "implements", "contradicts"] }, evidence: { type: "string", minLength: 8, maxLength: 240 } }, required: ["sourceId", "targetId", "relationship", "evidence"], additionalProperties: false },
+        options: { namespace: "memory", codemode: false },
+        execute: async (input, toolContext) => {
+          const project = await projectFor(await getToolState(toolContext));
+          await ctx.permission.assert({ sessionID: toolContext?.sessionID, agent: toolContext?.agent, source: { type: "tool", messageID: toolContext?.messageID, id: toolContext?.id }, action: "memory.link", resources: [input.sourceId, input.targetId], metadata: { relationship: input.relationship } });
+          const result = await memory.linkRecords({ sourceId: input.sourceId, targetId: input.targetId, type: input.relationship, evidence: input.evidence }, project.key);
+          return { content: result.replayed ? "Relationship already exists." : "Relationship created." };
+        }
+      });
+      editor.add({
         name: "read",
         description: "Read a complete memory record by ID after searching.",
         input: { type: "object", properties: { id: { type: "string", minLength: 3, maxLength: 160 }, scope: { type: "string", enum: ["project", "all"] } }, required: ["id"], additionalProperties: false },
