@@ -107,21 +107,27 @@ export default Plugin.define({
           try {
             // Plan once per distinct user task in this session. Context hooks may
             // run repeatedly during one turn; they must not trigger repeated LLM calls.
+            const taskSignals = extractTaskSignals(prompt + " " + state.lastMessages.map((item) => item.text).join(" "));
+            const signalKey = JSON.stringify(taskSignals);
             if (state.taskRetrieval?.prompt !== prompt) {
               const queries = await buildTaskRetrievalQueries({
-                prompt,
-                projectName: project.name,
+                prompt, projectName: project.name,
                 llm: options.context.taskAwareRetrieval ? extractor.llm : null,
                 enabled: options.context.taskAwareRetrieval !== false
               });
-              state.taskRetrieval = { prompt, queries };
+              state.taskRetrieval = { prompt, queries, signalKey, secondPassDone: false };
+            } else if (state.taskRetrieval.signalKey !== signalKey && !state.taskRetrieval.secondPassDone) {
+              const targeted = buildRetrievalQuery([...taskSignals.paths, ...taskSignals.symbols].join(" "), 5);
+              state.taskRetrieval.signalKey = signalKey;
+              state.taskRetrieval.secondPassDone = true;
+              if (targeted && !state.taskRetrieval.queries.includes(targeted)) state.taskRetrieval.queries.push(targeted);
             }
             const retrievalQueries = state.taskRetrieval?.queries || [];
             const batches = await Promise.all(retrievalQueries.map((query) => memory.search({
               query, projectKey: project.key, scope: "all",
               limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
               excludeProjectKeys: options.privacy.excludeProjectKeys || [],
-              taskSignals: extractTaskSignals(prompt + " " + state.lastMessages.map((item) => item.text).join(" "))
+              taskSignals
             })));
             const candidates = new Map();
             for (let queryIndex = 0; queryIndex < batches.length; queryIndex++) {
@@ -154,7 +160,7 @@ export default Plugin.define({
               const sourceProject = hit.project || hit.projectKey || "unknown";
               const header = "### " + hit.title + " [source_project=" + sourceProject +
                 "; project_key=" + hit.projectKey + "; id=" + hit.id +
-                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "]";
+                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "; confidence=" + (hit.confidenceLabel || "unknown") + "]";
               const warnings = (hit.conflicts || []).map((c) =>
                 "WARNING: " + c.classification + " conflict " + c.id + "; accepted " + c.acceptedDecisionId +
                 " remains authoritative; proposal " + c.proposedDecisionId + " is not approved. Ask the user to resolve before implementing. " + c.explanation
@@ -162,7 +168,8 @@ export default Plugin.define({
               const crossProjectNote = sourceKind === "cross-project"
                 ? "Reference from another project only; it is not a decision or requirement of the current project."
                 : "";
-              return [header, hit.excerpt, crossProjectNote, warnings].filter(Boolean).join("\n");
+              const relationships = (hit.relationships || []).map((item) => "RELATED " + item.type + " -> " + item.targetId).join("\n");
+              return [header, hit.excerpt, crossProjectNote, relationships, warnings].filter(Boolean).join("\n");
             }).join("\n\n"), options.context.maxRetrievedChars);
           } catch (error) { log("warn", "Automatic retrieval failed", { message: error.message }); }
         }
