@@ -172,3 +172,34 @@ test("relationship links reject unsupported targets and insufficient evidence", 
     sourceId: a.id, targetId: b.id, type: "implements", evidence: "short"
   }, project.key), /evidence is required/);
 });
+
+test("task identity ranking boosts matching paths without excluding cross-project memory", async (t) => {
+  const { service } = await createService(t);
+  const local = createRecord({
+    type: "discovery", project: project.name, projectKey: project.key,
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.2 }
+  });
+  const related = createRecord({
+    type: "discovery", project: "Other project", projectKey: "other-project",
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.8 }
+  });
+  const unrelated = createRecord({
+    type: "discovery", project: project.name, projectKey: project.key,
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/other/worker.js"], symbols: ["otherworker"] }, confidence: 0.8 }
+  });
+  await service.store.insertRecord(local);
+  await service.store.insertRecord(related);
+  await service.store.insertRecord(unrelated);
+
+  const hits = await service.search({
+    query: "cache worker implementation", projectKey: project.key, scope: "all", limit: 10,
+    taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }
+  });
+  assert.ok(hits.some((hit) => hit.id === related.id), "shared cross-project knowledge remains eligible");
+  assert.ok(hits.findIndex((hit) => hit.id === local.id) < hits.findIndex((hit) => hit.id === unrelated.id));
+  assert.equal(hits.find((hit) => hit.id === local.id).confidenceLabel, "low");
+  assert.equal(hits.find((hit) => hit.id === related.id).confidenceLabel, "high");
+});

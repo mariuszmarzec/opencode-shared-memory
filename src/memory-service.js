@@ -335,7 +335,7 @@ export class MemoryService {
     })
     if (taskSignals) {
       for (const hit of hits) {
-        const record = await this.store.getRecord(hit.id, { projectKey, includeExpired: false });
+        const record = await this.store.getRecord(hit.id, { includeExpired: false });
         if (!record || record.visibility !== "shared") continue;
         const signalMatch = scoreTaskSignals(taskSignals, record.metadata?.taskSignals || extractTaskSignals(record.title + " " + record.body));
         const confidence = memoryConfidence(record);
