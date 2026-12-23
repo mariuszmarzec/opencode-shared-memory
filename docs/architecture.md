@@ -70,6 +70,16 @@ Query planning is cached per session and exact user prompt, so repeated context-
 
 This is task-aware lexical retrieval, not vector search. It improves discovery of indirectly related prior work by generating multiple related search expressions, but it does not guarantee discovery when the model cannot infer useful concepts from the task description.
 
+### DCP interoperability and capture isolation
+
+DCP V2 participates in the request pipeline through `context`/`compaction` hooks and `experimental.chat.messages.transform`. Its pruning/compression view is an LLM-request projection; DCP documents that session history itself is not modified. Shared Memory must not treat a plugin-transformed request view as durable source data.
+
+At terminal capture, Shared Memory reads `ctx.session.context({ sessionID })`, normalizes that canonical persisted session history, and only supplements it with assistant text events that may not yet be reflected in the snapshot. It deliberately does not merge `state.lastMessages`, because those messages originate from the `context` hook and may have been pruned, summarized, or otherwise transformed by another plugin. This prevents a DCP request projection from replacing earlier user requirements or displacing them from the bounded capture window.
+
+The Shared Memory `context` hook independently appends retrieval results to `event.system`. DCP's V2 context hook transforms `event.messages` and rebuilds `event.system`; whichever hook runs first, the Shared Memory system block remains part of the request. This is additive integration, not shared ownership of message history.
+
+Compatibility rule: never add DCP-specific message parsing or rely on DCP's private state format for durable capture. Keep the canonical OpenCode session API as the persistence boundary. The DCP integration regression test models a pruned request view and verifies that capture still uses canonical history.
+
 ## Project identity
 
 Git projects use normalized `origin` remote URLs for project keys, including Git worktrees. Two independent worktrees with the same origin share a key; different remote URLs remain isolated. Non-Git folders use their absolute path.
