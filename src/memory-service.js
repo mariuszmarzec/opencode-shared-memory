@@ -223,15 +223,30 @@ export class MemoryService {
         if (target.status === "superseded" && target.supersededBy === sourceId) return { linked: true, replayed: true };
         if (target.status !== "accepted") throw new Error("Only an accepted decision can be explicitly superseded");
       }
+      const now = new Date().toISOString();
       const relationships = [...(source.metadata?.relationships || [])];
-      if (relationships.some((item) => item.type === type && item.targetId === targetId)) return { linked: true, replayed: true };
-      relationships.push({ type, targetId, evidence: String(evidence).slice(0, 240), createdAt: new Date().toISOString() });
-      const updated = { ...source, metadata: { ...(source.metadata || {}), relationships }, updatedAt: new Date() };
-      const updates = [updated];
-      if (type === "supersedes") {
-        updated.supersedes = targetId;
-        updates.push({ ...target, status: "superseded", supersededBy: sourceId, expiresAt: null, updatedAt: new Date() });
+      const sourceHasLink = relationships.some((item) => item.type === type && item.targetId === targetId);
+      const updates = [];
+      if (!sourceHasLink) {
+        relationships.push({ type, targetId, evidence: String(evidence).slice(0, 240), createdAt: now });
+        updates.push({ ...source, metadata: { ...(source.metadata || {}), relationships }, updatedAt: now });
       }
+      if (type === "contradicts") {
+        // Contradiction is symmetric: whichever side is retrieved must carry an explicit warning.
+        const targetRelationships = [...(target.metadata?.relationships || [])];
+        const targetHasLink = targetRelationships.some((item) => item.type === "contradicts" && item.targetId === sourceId);
+        if (!targetHasLink) {
+          targetRelationships.push({ type: "contradicts", targetId: sourceId, evidence: String(evidence).slice(0, 240), createdAt: now });
+          updates.push({ ...target, metadata: { ...(target.metadata || {}), relationships: targetRelationships }, updatedAt: now });
+        }
+      }
+      if (type === "supersedes") {
+        const updatedSource = updates.find((item) => item.id === sourceId);
+        if (!updatedSource) updates.push({ ...source, supersedes: targetId, updatedAt: now });
+        else updatedSource.supersedes = targetId;
+        updates.push({ ...target, status: "superseded", supersededBy: sourceId, expiresAt: null, updatedAt: now });
+      }
+      if (!updates.length) return { linked: true, replayed: true };
       await this.store.applyChanges({ upsertRecords: updates });
       await this.safeIndex(updates, { key: source.projectKey, name: source.project });
       return { linked: true, replayed: false };
@@ -333,19 +348,35 @@ export class MemoryService {
       query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status,
       excludeProjectKeys: excludedProjects
     })
-    if (taskSignals) {
-      for (const hit of hits) {
-        const record = await this.store.getRecord(hit.id, { includeExpired: false });
-        if (!record || record.visibility !== "shared") continue;
+    for (const hit of hits) {
+      const record = await this.store.getRecord(hit.id, { includeExpired: false });
+      if (!record || record.visibility !== "shared") continue;
+      const confidence = memoryConfidence(record);
+      hit.confidence = confidence;
+      hit.confidenceLabel = confidenceLabel(confidence);
+      hit.provenance = record.metadata?.provenance || null;
+      hit.relationships = record.metadata?.relationships || [];
+      hit.relationshipWarnings = [];
+      if (record.status === "superseded") {
+        hit.relationshipWarnings.push("SUPERSEDED: this record is no longer current; superseded by " + (record.supersededBy || "a newer decision") + ". Do not implement it as the active decision.");
+      }
+      if (record.status === "rejected") {
+        hit.relationshipWarnings.push("REJECTED: this proposal was not approved and must not be treated as a project decision.");
+      }
+      for (const relationship of hit.relationships) {
+        if (relationship.type === "contradicts") {
+          hit.relationshipWarnings.push("CONTRADICTS: inspect related decision " + relationship.targetId + " before implementing; this link does not establish which side is authoritative.");
+        }
+      }
+      if (taskSignals) {
         const signalMatch = scoreTaskSignals(taskSignals, record.metadata?.taskSignals || extractTaskSignals(record.title + " " + record.body));
-        const confidence = memoryConfidence(record);
-        hit.signalScore = signalMatch.score; hit.matchedPaths = signalMatch.matchedPaths; hit.matchedSymbols = signalMatch.matchedSymbols;
-        hit.confidence = confidence; hit.confidenceLabel = confidenceLabel(confidence); hit.provenance = record.metadata?.provenance || null;
-        hit.relationships = record.metadata?.relationships || [];
+        hit.signalScore = signalMatch.score;
+        hit.matchedPaths = signalMatch.matchedPaths;
+        hit.matchedSymbols = signalMatch.matchedSymbols;
         hit.score = (Number(hit.score) || 0) + signalMatch.score * 2.5 - (confidence < 0.35 ? 1.5 : 0);
       }
-      hits.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
     }
+    if (taskSignals) hits.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
     const conflicts = await this.listConflicts(projectKey)
     for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))
