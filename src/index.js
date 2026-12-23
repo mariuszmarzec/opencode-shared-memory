@@ -10,7 +10,7 @@ import { MarkdownSearchProvider } from "./providers/search/markdown-search.js";
 import { Fts5SearchProvider } from "./providers/search/fts5-search.js";
 import { MemoryService } from "./memory-service.js";
 import { MemoryExtractor } from "./extraction/extract-memory.js";
-import { normalizeMessages, mergeMessageSnapshots, conversationFingerprint, latestTurn, hasAssistantReply, buildRetrievalQuery, hasCrossProjectIntent } from "./utils/messages.js";
+import { normalizeMessages, buildCaptureSnapshot, conversationFingerprint, latestTurn, hasAssistantReply, buildRetrievalQuery, hasCrossProjectIntent } from "./utils/messages.js";
 import { resolveProject } from "./utils/project.js";
 import { isPrivateSession } from "./utils/privacy.js";
 import { applySessionMetadata } from "./utils/session-state.js";
@@ -304,10 +304,10 @@ export default Plugin.define({
       if (eventType !== "session.execution.succeeded" && !options.capture.includeFailedExecutions) return { committed: false, skipped: true };
       if (await isExcluded(state)) return { committed: true, skipped: true };
       const raw = await withTimeout(ctx.session.context({ sessionID: id }), 8000, "session context timeout");
-      const snapshot = normalizeMessages(raw, options.capture);
       const fragments = (state.assistantText || []).join("\n\n");
-      const supplement = normalizeMessages([...(state.lastMessages || []), ...(fragments ? [{ role: "assistant", text: fragments }] : [])], options.capture);
-      const messages = mergeMessageSnapshots(snapshot, supplement, options.capture);
+      // Capture from canonical persisted history, never from a context-hook view
+      // that another plugin (for example DCP) may have pruned for an LLM request.
+      const messages = buildCaptureSnapshot(raw, fragments, options.capture);
       const turn = latestTurn(messages);
       if (turn.length < 2 || !hasAssistantReply(turn)) return { committed: false, skipped: true };
       const fingerprint = conversationFingerprint(messages);
