@@ -36,11 +36,19 @@ export function mergeMessageSnapshots(primary, supplements, options = {}) {
 // events supplement content not yet reflected there; request-context views
 // from other plugins are intentionally excluded because they may be pruned.
 export function buildCaptureSnapshot(canonicalContext, assistantText, options = {}) {
-  const canonical = normalizeMessages(canonicalContext, options)
+  const maxMessages = options.maxMessages ?? 24
+  const canonical = normalizeMessages(canonicalContext, { ...options, maxMessages })
   const supplement = typeof assistantText === "string" && assistantText.trim()
     ? normalizeMessages([{ role: "assistant", text: assistantText }], options)
     : []
-  return mergeMessageSnapshots(canonical, supplement, options)
+  // Allow the supplement into the candidate set before enforcing the window,
+  // then retain the earliest user message from canonical history.
+  const combined = mergeMessageSnapshots(canonical, supplement, { ...options, maxMessages: maxMessages + 1 })
+  if (combined.length <= maxMessages) return combined
+  const firstUserIndex = combined.findIndex((message) => message.role === "user")
+  const tailStart = combined.length - maxMessages
+  if (firstUserIndex < 0 || firstUserIndex >= tailStart) return combined.slice(-maxMessages)
+  return [combined[firstUserIndex], ...combined.slice(-(maxMessages - 1))]
 }
 
 export function extractText(message) {
