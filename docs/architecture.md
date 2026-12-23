@@ -123,3 +123,10 @@ The switch flow backs up the source store and config, migrates into a determinis
 Because `better-sqlite3` is a native binding, Node CI installs dependencies with scripts disabled, then explicitly rebuilds only `better-sqlite3` and verifies the FTS5 extension on Ubuntu, macOS and Windows. Both runtime paths execute a real temporary FTS5 virtual-table create/insert/query probe and fail with an actionable diagnostic if FTS5 is unavailable.
 
 References: [Bun SQLite API](https://bun.sh/docs/runtime/sqlite), [Node.js SQLite API](https://nodejs.org/api/sqlite.html), [better-sqlite3 releases](https://github.com/WiseLibs/better-sqlite3/releases), [SQLite FTS5](https://www.sqlite.org/fts5.html), [SQLite transactions](https://www.sqlite.org/lang_transaction.html).
+
+
+### Task identity signals, confidence and provenance
+
+Automatic retrieval supplements lexical relevance with exact file-path and code-symbol overlap. Capture stores bounded path/symbol signals derived from each memory record; the current task derives the same signals from the user request and visible conversation text. Signals are ranking hints, never hard filters, so global and cross-project knowledge remains eligible. Automatically injected hits expose a confidence label and provenance where available. Confidence is not proof: records without extraction source references receive a conservative low score, while accepted decisions retain their explicit decision lifecycle authority.
+
+Memory records may carry a bounded `metadata.relationships` list. Supported directed relationship types are `depends_on`, `supersedes`, `implements` and `contradicts`; malformed, duplicate and unsupported links are discarded during record normalization. Relationship metadata remains part of the canonical record payload and survives both Markdown and SQLite storage.

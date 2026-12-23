@@ -3,6 +3,19 @@ import { sha256, slugify } from "./text.js"
 export const TEMPORARY_TYPES = new Set(["session_summary", "discovery", "unresolved"])
 export const PERMANENT_TYPES = new Set(["constraint", "convention", "architecture"])
 
+export const RELATIONSHIP_TYPES = new Set(["depends_on", "supersedes", "implements", "contradicts"]);
+export function normalizeRelationships(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  return value.slice(0, 40).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const type = String(item.type || ""), targetId = String(item.targetId || item.target_id || "");
+    if (!RELATIONSHIP_TYPES.has(type) || !/^[a-z0-9][a-z0-9._-]{1,159}$/i.test(targetId)) return [];
+    const key = type + ":" + targetId; if (seen.has(key)) return []; seen.add(key);
+    return [{ type, targetId, ...(item.evidence ? { evidence: String(item.evidence).slice(0, 240) } : {}), createdAt: item.createdAt || item.created_at || new Date().toISOString() }];
+  });
+}
+
 export function normalizeSubjectKey(value) {
   const subject = String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80)
   return subject.length >= 2 ? subject : null
@@ -46,7 +59,7 @@ export function toRecordPayload(record, changes = {}) {
     updated_at: updatedAt instanceof Date ? updatedAt.toISOString() : new Date(updatedAt).toISOString(),
     expires_at: expiresAt ? (expiresAt instanceof Date ? expiresAt.toISOString() : new Date(expiresAt).toISOString()) : null,
     tags: Array.isArray(source.tags) ? [...source.tags] : [],
-    metadata: cloneObject(source.metadata),
+    metadata: { ...cloneObject(source.metadata), ...(Array.isArray(source.metadata?.relationships) ? { relationships: normalizeRelationships(source.metadata.relationships) } : {}) },
     ...(source.subjectKey || source.subject_key ? { subject_key: normalizeSubjectKey(source.subjectKey ?? source.subject_key) } : {}),
     ...(source.supersedes ? { supersedes: source.supersedes } : {}),
     ...(source.supersededBy || source.superseded_by ? { superseded_by: source.supersededBy ?? source.superseded_by } : {}),
@@ -117,7 +130,7 @@ export function parseRecord(content, filePath = "") {
     visibility: String(metadata.visibility || "shared"), createdAt,
     updatedAt, expiresAt,
     schemaVersion, recordVersion,
-    tags: Array.isArray(metadata.tags) ? metadata.tags : [], metadata: cloneObject(metadata.metadata),
+    tags: Array.isArray(metadata.tags) ? metadata.tags : [], metadata: { ...cloneObject(metadata.metadata), ...(Array.isArray(metadata.metadata?.relationships) ? { relationships: normalizeRelationships(metadata.metadata.relationships) } : {}) },
     subjectKey: normalizeSubjectKey(metadata.subject_key), supersedes: metadata.supersedes || null,
     supersededBy: metadata.superseded_by || null, approvalEvidence: metadata.approval_evidence || null,
     body, path: filePath, content: String(content || "")

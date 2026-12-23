@@ -6,6 +6,7 @@ import {
 } from "./utils/records.js"
 import { renderGlobalIndex, renderProjectIndex } from "./context/index-renderer.js"
 import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.js"
+import { extractTaskSignals, scoreTaskSignals, memoryConfidence, confidenceLabel } from "./context/task-signals.js"
 
 export class MemoryService {
   constructor({ storage, store, search, options, logger = () => {} }) {
@@ -90,7 +91,9 @@ export class MemoryService {
         record.metadata = {
           ...(record.metadata || {}),
           ...(item?.subjectKey ? { semantic_key: normalizeSubjectKey(item.subjectKey) } : {}),
-          ...(provenance.length ? { provenance: { sourceRefs: provenance } } : {})
+          ...(provenance.length ? { provenance: { sourceRefs: provenance } } : {}),
+          taskSignals: extractTaskSignals(record.title + " " + record.body + " " + (record.tags || []).join(" ")),
+          confidence: provenance.length ? Math.min(0.9, 0.58 + provenance.length * 0.06) : 0.42
         }
         let candidate = record
         const match = findKnowledgeMatch(existing, record, item)
@@ -284,7 +287,7 @@ export class MemoryService {
     catch (error) { this.logger("warn", "Global index projection failed", { message: error.message }) }
   }
 
-  async search({ query, projectKey, scope = "project", limit, type = null, status = null, excludeProjectKeys = [] } = {}) {
+  async search({ query, projectKey, scope = "project", limit, type = null, status = null, excludeProjectKeys = [], taskSignals = null } = {}) {
     await this.assertActiveStore()
     await this.detectAndPersistConflicts(projectKey)
     const excludedProjects = [...new Set([
@@ -295,7 +298,21 @@ export class MemoryService {
       query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status,
       excludeProjectKeys: excludedProjects
     })
+    if (taskSignals) {
+      for (const hit of hits) {
+        const record = await this.store.getRecord(hit.id, { projectKey, includeExpired: false });
+        if (!record || record.visibility !== "shared") continue;
+        const signalMatch = scoreTaskSignals(taskSignals, record.metadata?.taskSignals || extractTaskSignals(record.title + " " + record.body));
+        const confidence = memoryConfidence(record);
+        hit.signalScore = signalMatch.score; hit.matchedPaths = signalMatch.matchedPaths; hit.matchedSymbols = signalMatch.matchedSymbols;
+        hit.confidence = confidence; hit.confidenceLabel = confidenceLabel(confidence); hit.provenance = record.metadata?.provenance || null;
+        hit.relationships = record.metadata?.relationships || [];
+        hit.score = (Number(hit.score) || 0) + signalMatch.score * 2.5 - (confidence < 0.35 ? 1.5 : 0);
+      }
+      hits.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
+    }
     const conflicts = await this.listConflicts(projectKey)
+    for (const hit of hits) {
     for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))
       if (links.length) hit.conflicts = links.map((item) => ({

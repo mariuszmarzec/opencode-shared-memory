@@ -18,6 +18,7 @@ import { truncate } from "./utils/text.js";
 import { createTaskTracker } from "./lifecycle/task-tracker.js";
 import { explicitResolutionCommand } from "./utils/conflict-approval.js";
 import { buildTaskRetrievalQueries } from "./context/task-retrieval.js";
+import { extractTaskSignals } from "./context/task-signals.js";
 
 const TERMINAL = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
 const EVENTS = ["session.created", "session.execution.started", "session.text.ended", ...TERMINAL];
@@ -119,7 +120,8 @@ export default Plugin.define({
             const batches = await Promise.all(retrievalQueries.map((query) => memory.search({
               query, projectKey: project.key, scope: "all",
               limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
-              excludeProjectKeys: options.privacy.excludeProjectKeys || []
+              excludeProjectKeys: options.privacy.excludeProjectKeys || [],
+              taskSignals: extractTaskSignals(prompt + " " + state.lastMessages.map((item) => item.text).join(" "))
             })));
             const candidates = new Map();
             for (let queryIndex = 0; queryIndex < batches.length; queryIndex++) {
