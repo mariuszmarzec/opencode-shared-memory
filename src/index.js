@@ -161,10 +161,13 @@ export default Plugin.define({
               const header = "### " + hit.title + " [source_project=" + sourceProject +
                 "; project_key=" + hit.projectKey + "; id=" + hit.id +
                 "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "; confidence=" + (hit.confidenceLabel || "unknown") + "]";
-              const warnings = (hit.conflicts || []).map((c) =>
-                "WARNING: " + c.classification + " conflict " + c.id + "; accepted " + c.acceptedDecisionId +
-                " remains authoritative; proposal " + c.proposedDecisionId + " is not approved. Ask the user to resolve before implementing. " + c.explanation
-              ).join("\n");
+              const warnings = [
+                ...(hit.relationshipWarnings || []),
+                ...(hit.conflicts || []).map((c) =>
+                  "WARNING: " + c.classification + " conflict " + c.id + "; accepted " + c.acceptedDecisionId +
+                  " remains authoritative; proposal " + c.proposedDecisionId + " is not approved. Ask the user to resolve before implementing. " + c.explanation
+                )
+              ].join("\n");
               const crossProjectNote = sourceKind === "cross-project"
                 ? "Reference from another project only; it is not a decision or requirement of the current project."
                 : "";
@@ -215,7 +218,10 @@ export default Plugin.define({
           const scope = ["project", "all", "global"].includes(input.scope) ? input.scope : "project";
           const hits = await memory.search({ query: input.query, projectKey: project.key, scope, limit: input.limit || options.search.maxResults });
           return { content: hits.length ? hits.map((hit) =>
-            "## " + hit.title + "\nid: " + hit.id + " | " + hit.type + " | " + hit.status + "\npath: " + hit.path + "\n" + hit.excerpt +
+            "## " + hit.title + "\nid: " + hit.id + " | " + hit.type + " | " + hit.status +
+            (hit.confidenceLabel ? " | confidence=" + hit.confidenceLabel : "") + "\npath: " + hit.path + "\n" + hit.excerpt +
+            ((hit.relationships || []).length ? "\nRELATIONSHIPS: " + hit.relationships.map((item) => item.type + " -> " + item.targetId).join("; ") : "") +
+            ((hit.relationshipWarnings || []).length ? "\nRELATIONSHIP WARNINGS: " + hit.relationshipWarnings.join("\n") : "") +
             ((hit.conflicts || []).length ? "\nOPEN CONFLICTS: " + hit.conflicts.map((c) => c.id + " (" + c.classification + "): " + c.explanation + "; accepted " + c.acceptedDecisionId + " remains active").join("\n") : "")
           ).join("\n\n---\n\n") : "No matching shared memory records found." };
         }
