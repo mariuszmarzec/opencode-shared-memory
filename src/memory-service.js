@@ -2,10 +2,11 @@ import { createHash } from "node:crypto"
 import path from "node:path"
 import {
   createRecord, createConflict, parseRecord, parseConflict, serializeRecord,
-  temporaryExpiry, normalizeSubjectKey, toRecordPayload, recordRelativePath
+  temporaryExpiry, normalizeSubjectKey, toRecordPayload, recordRelativePath, RELATIONSHIP_TYPES
 } from "./utils/records.js"
 import { renderGlobalIndex, renderProjectIndex } from "./context/index-renderer.js"
 import { MarkdownMemoryStore } from "./providers/storage/markdown-memory-store.js"
+import { extractTaskSignals, scoreTaskSignals, memoryConfidence, confidenceLabel } from "./context/task-signals.js"
 
 export class MemoryService {
   constructor({ storage, store, search, options, logger = () => {} }) {
@@ -90,7 +91,9 @@ export class MemoryService {
         record.metadata = {
           ...(record.metadata || {}),
           ...(item?.subjectKey ? { semantic_key: normalizeSubjectKey(item.subjectKey) } : {}),
-          ...(provenance.length ? { provenance: { sourceRefs: provenance } } : {})
+          ...(provenance.length ? { provenance: { sourceRefs: provenance } } : {}),
+          taskSignals: extractTaskSignals(record.title + " " + record.body + " " + (record.tags || []).join(" ")),
+          confidence: provenance.length ? Math.min(0.9, 0.58 + provenance.length * 0.06) : 0.42
         }
         let candidate = record
         const match = findKnowledgeMatch(existing, record, item)
@@ -206,6 +209,35 @@ export class MemoryService {
     })))
   }
 
+  async linkRecords({ sourceId, targetId, type, evidence }, projectKey) {
+    if (!RELATIONSHIP_TYPES.has(type)) throw new Error("Unsupported memory relationship type");
+    if (!evidence || String(evidence).trim().length < 8) throw new Error("Relationship evidence is required");
+    if (!sourceId || !targetId || sourceId === targetId) throw new Error("Two distinct memory record IDs are required");
+    return this.withStorageWriteLock(() => this.withProjectLock(projectKey || "global", async () => {
+      const source = await this.read(sourceId, projectKey), target = await this.read(targetId, projectKey);
+      if (!source || !target) throw new Error("Both linked records must be visible in the current memory scope");
+      if (["supersedes", "contradicts"].includes(type) && (source.type !== "decision" || target.type !== "decision")) throw new Error(type + " relationships require two decision records");
+      if (type === "supersedes") {
+        if (source.status !== "accepted") throw new Error("The superseding decision must already be accepted");
+        if (source.subjectKey !== target.subjectKey) throw new Error("Superseding decisions must share the same subject key");
+        if (target.status === "superseded" && target.supersededBy === sourceId) return { linked: true, replayed: true };
+        if (target.status !== "accepted") throw new Error("Only an accepted decision can be explicitly superseded");
+      }
+      const relationships = [...(source.metadata?.relationships || [])];
+      if (relationships.some((item) => item.type === type && item.targetId === targetId)) return { linked: true, replayed: true };
+      relationships.push({ type, targetId, evidence: String(evidence).slice(0, 240), createdAt: new Date().toISOString() });
+      const updated = { ...source, metadata: { ...(source.metadata || {}), relationships }, updatedAt: new Date() };
+      const updates = [updated];
+      if (type === "supersedes") {
+        updated.supersedes = targetId;
+        updates.push({ ...target, status: "superseded", supersededBy: sourceId, expiresAt: null, updatedAt: new Date() });
+      }
+      await this.store.applyChanges({ upsertRecords: updates });
+      await this.safeIndex(updates, { key: source.projectKey, name: source.project });
+      return { linked: true, replayed: false };
+    }));
+  }
+
   async read(id, key = null) {
     await this.assertActiveStore()
     if (!/^[a-z0-9][a-z0-9._-]{1,159}$/i.test(String(id || ""))) throw new Error("Invalid memory record ID")
@@ -265,6 +297,12 @@ export class MemoryService {
           updateRecordObject(accepted, { status: "superseded", supersededBy: proposed.id, expiresAt: null, updatedAt: now }),
           updateRecordObject(proposed, {
             status: "accepted", supersedes: accepted.id, expiresAt: null, updatedAt: now,
+            metadata: {
+              ...(proposed.metadata || {}),
+              relationships: [...(proposed.metadata?.relationships || []), {
+                type: "supersedes", targetId: accepted.id, evidence: String(evidence).slice(0, 240), createdAt: now
+              }]
+            },
             approvalEvidence: { action, targetId: conflictId, actor: "user", timestamp: now, rationale: evidence }
           })
         )
@@ -284,7 +322,7 @@ export class MemoryService {
     catch (error) { this.logger("warn", "Global index projection failed", { message: error.message }) }
   }
 
-  async search({ query, projectKey, scope = "project", limit, type = null, status = null, excludeProjectKeys = [] } = {}) {
+  async search({ query, projectKey, scope = "project", limit, type = null, status = null, excludeProjectKeys = [], taskSignals = null } = {}) {
     await this.assertActiveStore()
     await this.detectAndPersistConflicts(projectKey)
     const excludedProjects = [...new Set([
@@ -295,6 +333,19 @@ export class MemoryService {
       query, projectKey, scope, limit: limit || this.options.search.maxResults, type, status,
       excludeProjectKeys: excludedProjects
     })
+    if (taskSignals) {
+      for (const hit of hits) {
+        const record = await this.store.getRecord(hit.id, { includeExpired: false });
+        if (!record || record.visibility !== "shared") continue;
+        const signalMatch = scoreTaskSignals(taskSignals, record.metadata?.taskSignals || extractTaskSignals(record.title + " " + record.body));
+        const confidence = memoryConfidence(record);
+        hit.signalScore = signalMatch.score; hit.matchedPaths = signalMatch.matchedPaths; hit.matchedSymbols = signalMatch.matchedSymbols;
+        hit.confidence = confidence; hit.confidenceLabel = confidenceLabel(confidence); hit.provenance = record.metadata?.provenance || null;
+        hit.relationships = record.metadata?.relationships || [];
+        hit.score = (Number(hit.score) || 0) + signalMatch.score * 2.5 - (confidence < 0.35 ? 1.5 : 0);
+      }
+      hits.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
+    }
     const conflicts = await this.listConflicts(projectKey)
     for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))

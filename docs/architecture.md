@@ -66,7 +66,7 @@ Both Markdown and SQLite search enforce shared visibility and expiry. `privacy.e
 
 The context hook keeps the deterministic lexical query derived from the current user task, then optionally asks the already-configured OpenCode memory model for up to three independent related-work queries. Independent queries are important because FTS5 ANDs terms and cannot infer synonyms or semantic equivalence. Results are merged by record ID, deduplicated and ranked using the existing relevance score plus the current-project/global/cross-project preference. The deterministic query remains available if the model is not configured, times out, returns malformed output or fails.
 
-Query planning is cached per session and exact user prompt, so repeated context-hook invocations during one turn do not repeat the model call. The planner is bounded to 1.8 seconds and a short prompt; it never answers the task or changes memory. It only proposes search terms. Existing visibility, expiry, project exclusions, conflict warnings and context-size limits remain authoritative. Set `context.taskAwareRetrieval: false` to disable model-assisted expansion while retaining deterministic retrieval.
+Query planning is cached per session and exact user prompt, so repeated context-hook invocations during one turn do not repeat the model call. If the visible conversation later introduces new file paths or code symbols, the hook may perform one additional deterministic, targeted search for those newly surfaced signals; it does not repeat this follow-up on every tool step. The planner is bounded to 1.8 seconds and a short prompt; it never answers the task or changes memory. It only proposes search terms. Existing visibility, expiry, project exclusions, conflict warnings and context-size limits remain authoritative. Set `context.taskAwareRetrieval: false` to disable model-assisted expansion while retaining deterministic retrieval.
 
 This is task-aware lexical retrieval, not vector search. It improves discovery of indirectly related prior work by generating multiple related search expressions, but it does not guarantee discovery when the model cannot infer useful concepts from the task description.
 
@@ -82,7 +82,7 @@ Compatibility rule: never add DCP-specific message parsing or rely on DCP's priv
 
 ### Optional DCP tool-output protection
 
-OpenCode converts the `memory` namespace tool IDs to `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict` (namespace dots become underscores). DCP matches protected tool names with exact names or glob patterns. To keep explicit memory-tool results available to the model after pruning/compression, add the following entries to the existing `~/.config/opencode/dcp.jsonc`; merge them into the existing arrays rather than replacing unrelated settings:
+OpenCode converts the `memory` namespace tool IDs to `memory_search`, `memory_read`, `memory_link`, `memory_conflicts` and `memory_resolve_conflict` (namespace dots become underscores). DCP matches protected tool names with exact names or glob patterns. To keep explicit memory-tool results available to the model after pruning/compression, add the following entries to the existing `~/.config/opencode/dcp.jsonc`; merge them into the existing arrays rather than replacing unrelated settings:
 
 ```jsonc
 {
@@ -123,3 +123,13 @@ The switch flow backs up the source store and config, migrates into a determinis
 Because `better-sqlite3` is a native binding, Node CI installs dependencies with scripts disabled, then explicitly rebuilds only `better-sqlite3` and verifies the FTS5 extension on Ubuntu, macOS and Windows. Both runtime paths execute a real temporary FTS5 virtual-table create/insert/query probe and fail with an actionable diagnostic if FTS5 is unavailable.
 
 References: [Bun SQLite API](https://bun.sh/docs/runtime/sqlite), [Node.js SQLite API](https://nodejs.org/api/sqlite.html), [better-sqlite3 releases](https://github.com/WiseLibs/better-sqlite3/releases), [SQLite FTS5](https://www.sqlite.org/fts5.html), [SQLite transactions](https://www.sqlite.org/lang_transaction.html).
+
+
+### Task identity signals, confidence and provenance
+
+Automatic retrieval supplements lexical relevance with exact file-path and code-symbol overlap. Capture stores bounded path/symbol signals derived from each memory record; the current task derives the same signals from the user request and visible conversation text. Signals are ranking hints, never hard filters, so global and cross-project knowledge remains eligible. Automatically injected hits expose a confidence label and provenance where available. Confidence is not proof: records without extraction source references receive a conservative low score, while accepted decisions retain their explicit decision lifecycle authority. An accepted decision has a confidence floor of 0.8 because its status records explicit user approval, regardless of the extraction confidence that preceded approval.
+
+Memory records may carry a bounded `metadata.relationships` list. Supported directed relationship types are `depends_on`, `supersedes`, `implements` and `contradicts`; malformed, duplicate and unsupported links are discarded during record normalization. Relationship metadata remains part of the canonical record payload and survives both Markdown and SQLite storage.
+
+
+The permission-gated `memory.link` tool creates evidence-backed directed relationships. `depends_on`, `implements` and `contradicts` add metadata edges; `supersedes` requires two accepted decisions with the same subject key and atomically marks the target as superseded while recording the reverse pointer. It cannot accept a proposal; proposals still require the explicit conflict-resolution flow. Accepted decisions receive a minimum confidence score of 0.8 because their status records explicit user approval.

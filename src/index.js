@@ -18,6 +18,7 @@ import { truncate } from "./utils/text.js";
 import { createTaskTracker } from "./lifecycle/task-tracker.js";
 import { explicitResolutionCommand } from "./utils/conflict-approval.js";
 import { buildTaskRetrievalQueries } from "./context/task-retrieval.js";
+import { extractTaskSignals } from "./context/task-signals.js";
 
 const TERMINAL = ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"];
 const EVENTS = ["session.created", "session.execution.started", "session.text.ended", ...TERMINAL];
@@ -106,20 +107,27 @@ export default Plugin.define({
           try {
             // Plan once per distinct user task in this session. Context hooks may
             // run repeatedly during one turn; they must not trigger repeated LLM calls.
+            const taskSignals = extractTaskSignals(prompt + " " + state.lastMessages.map((item) => item.text).join(" "));
+            const signalKey = JSON.stringify(taskSignals);
             if (state.taskRetrieval?.prompt !== prompt) {
               const queries = await buildTaskRetrievalQueries({
-                prompt,
-                projectName: project.name,
+                prompt, projectName: project.name,
                 llm: options.context.taskAwareRetrieval ? extractor.llm : null,
                 enabled: options.context.taskAwareRetrieval !== false
               });
-              state.taskRetrieval = { prompt, queries };
+              state.taskRetrieval = { prompt, queries, signalKey, secondPassDone: false };
+            } else if (state.taskRetrieval.signalKey !== signalKey && !state.taskRetrieval.secondPassDone) {
+              const targeted = buildRetrievalQuery([...taskSignals.paths, ...taskSignals.symbols].join(" "), 5);
+              state.taskRetrieval.signalKey = signalKey;
+              state.taskRetrieval.secondPassDone = true;
+              if (targeted && !state.taskRetrieval.queries.includes(targeted)) state.taskRetrieval.queries.push(targeted);
             }
             const retrievalQueries = state.taskRetrieval?.queries || [];
             const batches = await Promise.all(retrievalQueries.map((query) => memory.search({
               query, projectKey: project.key, scope: "all",
               limit: Math.min(30, Math.max(options.context.autoRetrieveResults * 4, 4)),
-              excludeProjectKeys: options.privacy.excludeProjectKeys || []
+              excludeProjectKeys: options.privacy.excludeProjectKeys || [],
+              taskSignals
             })));
             const candidates = new Map();
             for (let queryIndex = 0; queryIndex < batches.length; queryIndex++) {
@@ -152,7 +160,7 @@ export default Plugin.define({
               const sourceProject = hit.project || hit.projectKey || "unknown";
               const header = "### " + hit.title + " [source_project=" + sourceProject +
                 "; project_key=" + hit.projectKey + "; id=" + hit.id +
-                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "]";
+                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "; confidence=" + (hit.confidenceLabel || "unknown") + "]";
               const warnings = (hit.conflicts || []).map((c) =>
                 "WARNING: " + c.classification + " conflict " + c.id + "; accepted " + c.acceptedDecisionId +
                 " remains authoritative; proposal " + c.proposedDecisionId + " is not approved. Ask the user to resolve before implementing. " + c.explanation
@@ -160,7 +168,8 @@ export default Plugin.define({
               const crossProjectNote = sourceKind === "cross-project"
                 ? "Reference from another project only; it is not a decision or requirement of the current project."
                 : "";
-              return [header, hit.excerpt, crossProjectNote, warnings].filter(Boolean).join("\n");
+              const relationships = (hit.relationships || []).map((item) => "RELATED " + item.type + " -> " + item.targetId).join("\n");
+              return [header, hit.excerpt, crossProjectNote, relationships, warnings].filter(Boolean).join("\n");
             }).join("\n\n"), options.context.maxRetrievedChars);
           } catch (error) { log("warn", "Automatic retrieval failed", { message: error.message }); }
         }
@@ -209,6 +218,18 @@ export default Plugin.define({
             "## " + hit.title + "\nid: " + hit.id + " | " + hit.type + " | " + hit.status + "\npath: " + hit.path + "\n" + hit.excerpt +
             ((hit.conflicts || []).length ? "\nOPEN CONFLICTS: " + hit.conflicts.map((c) => c.id + " (" + c.classification + "): " + c.explanation + "; accepted " + c.acceptedDecisionId + " remains active").join("\n") : "")
           ).join("\n\n---\n\n") : "No matching shared memory records found." };
+        }
+      });
+      editor.add({
+        name: "link",
+        description: "Create an evidence-backed directed relationship between accessible memory records. A supersedes link requires two accepted decisions with the same subject and atomically marks the target superseded after permission confirmation; it never accepts a proposal.",
+        input: { type: "object", properties: { sourceId: { type: "string", minLength: 3, maxLength: 160 }, targetId: { type: "string", minLength: 3, maxLength: 160 }, relationship: { type: "string", enum: ["depends_on", "supersedes", "implements", "contradicts"] }, evidence: { type: "string", minLength: 8, maxLength: 240 } }, required: ["sourceId", "targetId", "relationship", "evidence"], additionalProperties: false },
+        options: { namespace: "memory", codemode: false },
+        execute: async (input, toolContext) => {
+          const project = await projectFor(await getToolState(toolContext));
+          await ctx.permission.assert({ sessionID: toolContext?.sessionID, agent: toolContext?.agent, source: { type: "tool", messageID: toolContext?.messageID, id: toolContext?.id }, action: "memory.link", resources: [input.sourceId, input.targetId], metadata: { relationship: input.relationship } });
+          const result = await memory.linkRecords({ sourceId: input.sourceId, targetId: input.targetId, type: input.relationship, evidence: input.evidence }, project.key);
+          return { content: result.replayed ? "Relationship already exists." : "Relationship created." };
         }
       });
       editor.add({

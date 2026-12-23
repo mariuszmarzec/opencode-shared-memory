@@ -8,6 +8,7 @@ import { MarkdownSearchProvider } from "../src/providers/search/markdown-search.
 import { MemoryService } from "../src/memory-service.js"
 import { createRecord, serializeRecord, parseRecord } from "../src/utils/records.js"
 import { resolveOptions } from "../src/config/options.js"
+import { buildTaskRetrievalQueries } from "../src/context/task-retrieval.js"
 
 const project = { key: "sample-project", name: "Sample project", directory: "/tmp/sample-project" }
 
@@ -123,3 +124,102 @@ test("never expiry setting clears a previously persisted expires_at value", asyn
   assert.ok(record)
   assert.equal(record.expiresAt, null)
 })
+
+test("explicit supersedes relationship updates accepted decision lifecycle atomically", async (t) => {
+  const { service } = await createService(t);
+  const oldDecision = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Original cache policy", status: "accepted", subjectKey: "cache-policy",
+    body: "## Decision\nUse the in-memory cache."
+  });
+  const newDecision = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Replacement cache policy", status: "accepted", subjectKey: "cache-policy",
+    body: "## Decision\nUse the SQLite cache."
+  });
+  await service.store.insertRecord(oldDecision);
+  await service.store.insertRecord(newDecision);
+
+  const linked = await service.linkRecords({
+    sourceId: newDecision.id, targetId: oldDecision.id, type: "supersedes",
+    evidence: "User explicitly approved the replacement."
+  }, project.key);
+  assert.equal(linked.linked, true);
+  const current = await service.read(newDecision.id, project.key);
+  const previous = await service.read(oldDecision.id, project.key);
+  assert.equal(current.status, "accepted");
+  assert.equal(current.supersedes, oldDecision.id);
+  assert.ok(current.metadata.relationships.some((item) => item.type === "supersedes" && item.targetId === oldDecision.id));
+  assert.equal(previous.status, "superseded");
+  assert.equal(previous.supersededBy, newDecision.id);
+
+  const replay = await service.linkRecords({
+    sourceId: newDecision.id, targetId: oldDecision.id, type: "supersedes",
+    evidence: "User explicitly approved the replacement."
+  }, project.key);
+  assert.equal(replay.replayed, true);
+});
+
+test("relationship links reject unsupported targets and insufficient evidence", async (t) => {
+  const { service } = await createService(t);
+  const a = createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "A", body: "A detail." });
+  const b = createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "B", body: "B detail." });
+  await service.store.insertRecord(a);
+  await service.store.insertRecord(b);
+  await assert.rejects(() => service.linkRecords({
+    sourceId: a.id, targetId: b.id, type: "contradicts", evidence: "Evidence"
+  }, project.key), /two decision records/);
+  await assert.rejects(() => service.linkRecords({
+    sourceId: a.id, targetId: b.id, type: "implements", evidence: "short"
+  }, project.key), /evidence is required/);
+});
+
+test("task identity ranking boosts matching paths without excluding cross-project memory", async (t) => {
+  const { service } = await createService(t);
+  const local = createRecord({
+    type: "discovery", id: "local-cache-record", project: project.name, projectKey: project.key,
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.2 }
+  });
+  const related = createRecord({
+    type: "discovery", project: "Other project", projectKey: "other-project",
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }, confidence: 0.8 }
+  });
+  const unrelated = createRecord({
+    type: "discovery", id: "unrelated-cache-record", project: project.name, projectKey: project.key,
+    title: "Cache worker implementation", body: "Cache worker implementation detail.",
+    metadata: { taskSignals: { paths: ["src/other/worker.js"], symbols: ["otherworker"] }, confidence: 0.8 }
+  });
+  await service.store.insertRecord(local);
+  await service.store.insertRecord(related);
+  await service.store.insertRecord(unrelated);
+
+  const hits = await service.search({
+    query: "cache worker implementation", projectKey: project.key, scope: "all", limit: 10,
+    taskSignals: { paths: ["src/cache/worker.js"], symbols: ["cacheservice"] }
+  });
+  assert.ok(hits.some((hit) => hit.id === related.id), "shared cross-project knowledge remains eligible");
+  assert.ok(hits.findIndex((hit) => hit.id === local.id) < hits.findIndex((hit) => hit.id === unrelated.id));
+  assert.equal(hits.find((hit) => hit.id === local.id).confidenceLabel, "low");
+  assert.equal(hits.find((hit) => hit.id === related.id).confidenceLabel, "high");
+});
+
+test("independent task queries retrieve earlier work without shared prompt wording", async (t) => {
+  const { service } = await createService(t);
+  const priorWork = createRecord({
+    type: "discovery", id: "session-cache-eviction-discovery",
+    project: project.name, projectKey: project.key,
+    title: "Stale session entry eviction", body: "Cache eviction for stale session entries happens after the index commit."
+  });
+  await service.store.insertRecord(priorWork);
+
+  const queries = await buildTaskRetrievalQueries({
+    prompt: "Improve database cache invalidation for the session index.",
+    projectName: project.name,
+    llm: { async generate() { return JSON.stringify(["cache eviction stale session entries"]); } }
+  });
+  assert.notEqual(queries[0], queries[1]);
+  const hits = await service.search({ query: queries[1], projectKey: project.key, scope: "all" });
+  assert.ok(hits.some((hit) => hit.id === priorWork.id));
+});
