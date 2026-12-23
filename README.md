@@ -113,7 +113,7 @@ Example of the resulting DCP settings (illustrative; merge these entries into th
 }
 ```
 
-The `memory_*` glob covers OpenCode's flattened tool names, including `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict`. It protects them in DCP's command pruning, compression, deduplication and error-purging strategies. Do not add this configuration to Shared Memory's own plugin options; it belongs to DCP's configuration.
+The `memory_*` glob covers OpenCode's flattened tool names, including `memory_search`, `memory_read`, `memory_link`, `memory_conflicts` and `memory_resolve_conflict`. It protects them in DCP's command pruning, compression, deduplication and error-purging strategies. Do not add this configuration to Shared Memory's own plugin options; it belongs to DCP's configuration.
 
 ## Storage CLI
 

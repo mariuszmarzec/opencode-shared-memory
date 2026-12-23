@@ -123,3 +123,52 @@ test("never expiry setting clears a previously persisted expires_at value", asyn
   assert.ok(record)
   assert.equal(record.expiresAt, null)
 })
+
+test("explicit supersedes relationship updates accepted decision lifecycle atomically", async (t) => {
+  const { service } = await createService(t);
+  const oldDecision = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Original cache policy", status: "accepted", subjectKey: "cache-policy",
+    body: "## Decision\nUse the in-memory cache."
+  });
+  const newDecision = createRecord({
+    type: "decision", project: project.name, projectKey: project.key,
+    title: "Replacement cache policy", status: "accepted", subjectKey: "cache-policy",
+    body: "## Decision\nUse the SQLite cache."
+  });
+  await service.store.insertRecord(oldDecision);
+  await service.store.insertRecord(newDecision);
+
+  const linked = await service.linkRecords({
+    sourceId: newDecision.id, targetId: oldDecision.id, type: "supersedes",
+    evidence: "User explicitly approved the replacement."
+  }, project.key);
+  assert.equal(linked.linked, true);
+  const current = await service.read(newDecision.id, project.key);
+  const previous = await service.read(oldDecision.id, project.key);
+  assert.equal(current.status, "accepted");
+  assert.equal(current.supersedes, oldDecision.id);
+  assert.ok(current.metadata.relationships.some((item) => item.type === "supersedes" && item.targetId === oldDecision.id));
+  assert.equal(previous.status, "superseded");
+  assert.equal(previous.supersededBy, newDecision.id);
+
+  const replay = await service.linkRecords({
+    sourceId: newDecision.id, targetId: oldDecision.id, type: "supersedes",
+    evidence: "User explicitly approved the replacement."
+  }, project.key);
+  assert.equal(replay.replayed, true);
+});
+
+test("relationship links reject unsupported targets and insufficient evidence", async (t) => {
+  const { service } = await createService(t);
+  const a = createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "A", body: "A detail." });
+  const b = createRecord({ type: "discovery", project: project.name, projectKey: project.key, title: "B", body: "B detail." });
+  await service.store.insertRecord(a);
+  await service.store.insertRecord(b);
+  await assert.rejects(() => service.linkRecords({
+    sourceId: a.id, targetId: b.id, type: "contradicts", evidence: "Evidence"
+  }, project.key), /two decision records/);
+  await assert.rejects(() => service.linkRecords({
+    sourceId: a.id, targetId: b.id, type: "implements", evidence: "short"
+  }, project.key), /evidence is required/);
+});

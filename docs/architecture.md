@@ -82,7 +82,7 @@ Compatibility rule: never add DCP-specific message parsing or rely on DCP's priv
 
 ### Optional DCP tool-output protection
 
-OpenCode converts the `memory` namespace tool IDs to `memory_search`, `memory_read`, `memory_conflicts` and `memory_resolve_conflict` (namespace dots become underscores). DCP matches protected tool names with exact names or glob patterns. To keep explicit memory-tool results available to the model after pruning/compression, add the following entries to the existing `~/.config/opencode/dcp.jsonc`; merge them into the existing arrays rather than replacing unrelated settings:
+OpenCode converts the `memory` namespace tool IDs to `memory_search`, `memory_read`, `memory_link`, `memory_conflicts` and `memory_resolve_conflict` (namespace dots become underscores). DCP matches protected tool names with exact names or glob patterns. To keep explicit memory-tool results available to the model after pruning/compression, add the following entries to the existing `~/.config/opencode/dcp.jsonc`; merge them into the existing arrays rather than replacing unrelated settings:
 
 ```jsonc
 {
