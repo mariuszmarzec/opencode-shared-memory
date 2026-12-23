@@ -18,6 +18,7 @@ export function scoreTaskSignals(querySignals, recordSignals = {}) {
 }
 export function memoryConfidence(record) {
   const explicit = Number(record?.metadata?.confidence);
+  if (record?.type === "decision" && record?.status === "accepted") return Math.max(Number.isFinite(explicit) && explicit >= 0 && explicit <= 1 ? explicit : 0, 0.8);
   if (Number.isFinite(explicit) && explicit >= 0 && explicit <= 1) return explicit;
   const refs = record?.metadata?.provenance?.sourceRefs;
   if (Array.isArray(refs) && refs.length) return Math.min(0.9, 0.58 + refs.length * 0.06);

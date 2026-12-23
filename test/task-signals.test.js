@@ -19,6 +19,7 @@ test("matching paths and symbols add a bounded ranking score", () => {
 
 test("confidence uses provenance and labels uncertain records conservatively", () => {
   assert.equal(memoryConfidence({ metadata: { confidence: 0.2 } }), 0.2);
+  assert.equal(memoryConfidence({ type: "decision", status: "accepted", metadata: { confidence: 0.2 } }), 0.8);
   assert.equal(confidenceLabel(0.2), "low");
   assert.equal(memoryConfidence({ metadata: { provenance: { sourceRefs: ["m1", "m2"] } } }), 0.7);
 });

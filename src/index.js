@@ -222,7 +222,7 @@ export default Plugin.define({
       });
       editor.add({
         name: "link",
-        description: "Create an evidence-backed directed relationship between accessible memory records. Relationship metadata does not itself approve or supersede a decision.",
+        description: "Create an evidence-backed directed relationship between accessible memory records. A supersedes link requires two accepted decisions with the same subject and atomically marks the target superseded after permission confirmation; it never accepts a proposal.",
         input: { type: "object", properties: { sourceId: { type: "string", minLength: 3, maxLength: 160 }, targetId: { type: "string", minLength: 3, maxLength: 160 }, relationship: { type: "string", enum: ["depends_on", "supersedes", "implements", "contradicts"] }, evidence: { type: "string", minLength: 8, maxLength: 240 } }, required: ["sourceId", "targetId", "relationship", "evidence"], additionalProperties: false },
         options: { namespace: "memory", codemode: false },
         execute: async (input, toolContext) => {
