@@ -32,6 +32,17 @@ export function mergeMessageSnapshots(primary, supplements, options = {}) {
   return output.slice(-maxMessages)
 }
 
+// Durable capture uses the canonical session API snapshot. Assistant text
+// events supplement content not yet reflected there; request-context views
+// from other plugins are intentionally excluded because they may be pruned.
+export function buildCaptureSnapshot(canonicalContext, assistantText, options = {}) {
+  const canonical = normalizeMessages(canonicalContext, options)
+  const supplement = typeof assistantText === "string" && assistantText.trim()
+    ? normalizeMessages([{ role: "assistant", text: assistantText }], options)
+    : []
+  return mergeMessageSnapshots(canonical, supplement, options)
+}
+
 export function extractText(message) {
   if (typeof message?.content === "string") return message.content
   if (typeof message?.text === "string") return message.text
