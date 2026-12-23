@@ -126,3 +126,8 @@ The SQLite database stores canonical records in ordinary tables. Its FTS5 virtua
 Use `opencode-shared-memory storage status` to inspect the effective backend, database/store path, counts and health. See [storage migration](storage-migration.md) before changing providers. Changing the active provider requires a restart/reload of OpenCode; the CLI does not restart running sessions.
 
 Do not set `storage.provider` or `search.provider` manually when switching an existing installation. Use the CLI so that the store is backed up, migrated, verified and the matching plugin configuration is changed as one guarded operation.
+
+
+## Explicit memory relationships
+
+The permission-gated `memory.link` tool can record directed `depends_on`, `implements` and `contradicts` relationships between accessible records. A `supersedes` link requires two accepted decisions with the same subject key and atomically marks the target as superseded. It cannot accept a proposal; proposal approval continues to use the explicit conflict-resolution flow. Accepted decisions receive a confidence floor of 0.8 because they have explicit user approval.
