@@ -24,6 +24,7 @@ const DEFAULTS = Object.freeze({
   },
   context: {
     maxIndexChars: 4200, maxRetrievedChars: 1100, autoRetrieveResults: 2,
+    taskAwareRetrieval: true,
     injectGlobalIndex: true, injectProjectIndex: true
   },
   capture: {
