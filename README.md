@@ -104,6 +104,8 @@ See [storage migration and rollback](docs/storage-migration.md) for safety behav
 - Extraction creates proposals only. Accepted decisions change only after explicit conflict resolution.
 - Repeated knowledge is deduplicated; changed non-decision facts retain stable IDs and bounded history with message-role provenance.
 - The context hook automatically retrieves a few relevant shared records from the current project, other projects and global memory, with source project and decision status clearly labelled.
+- Durable capture reads canonical session history through OpenCode's session API, not a transformed request-context view from another plugin.
+- DCP can prune or compress messages sent to the model without making that pruned view the source of truth for Shared Memory. Assistant text events only supplement content not yet reflected in the canonical snapshot.
 - `memory.search`, `memory.read` and conflict tools expose full records when needed.
 - Memory lifetime is configurable per category; temporary records use the retention defaults below.
 - Accepted decisions, constraints, conventions and architecture records do not expire.
