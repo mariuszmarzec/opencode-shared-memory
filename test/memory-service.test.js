@@ -8,6 +8,7 @@ import { MarkdownSearchProvider } from "../src/providers/search/markdown-search.
 import { MemoryService } from "../src/memory-service.js"
 import { createRecord, serializeRecord, parseRecord } from "../src/utils/records.js"
 import { resolveOptions } from "../src/config/options.js"
+import { buildTaskRetrievalQueries } from "../src/context/task-retrieval.js"
 
 const project = { key: "sample-project", name: "Sample project", directory: "/tmp/sample-project" }
 
@@ -202,4 +203,23 @@ test("task identity ranking boosts matching paths without excluding cross-projec
   assert.ok(hits.findIndex((hit) => hit.id === local.id) < hits.findIndex((hit) => hit.id === unrelated.id));
   assert.equal(hits.find((hit) => hit.id === local.id).confidenceLabel, "low");
   assert.equal(hits.find((hit) => hit.id === related.id).confidenceLabel, "high");
+});
+
+test("independent task queries retrieve earlier work without shared prompt wording", async (t) => {
+  const { service } = await createService(t);
+  const priorWork = createRecord({
+    type: "discovery", id: "session-cache-eviction-discovery",
+    project: project.name, projectKey: project.key,
+    title: "Stale session entry eviction", body: "Cache eviction for stale session entries happens after the index commit."
+  });
+  await service.store.insertRecord(priorWork);
+
+  const queries = await buildTaskRetrievalQueries({
+    prompt: "Improve database cache invalidation for the session index.",
+    projectName: project.name,
+    llm: { async generate() { return JSON.stringify(["cache eviction stale session entries"]); } }
+  });
+  assert.notEqual(queries[0], queries[1]);
+  const hits = await service.search({ query: queries[1], projectKey: project.key, scope: "all" });
+  assert.ok(hits.some((hit) => hit.id === priorWork.id));
 });
