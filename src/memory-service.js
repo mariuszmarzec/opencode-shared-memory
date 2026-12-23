@@ -331,7 +331,6 @@ export class MemoryService {
     }
     const conflicts = await this.listConflicts(projectKey)
     for (const hit of hits) {
-    for (const hit of hits) {
       const links = conflicts.filter((item) => item.status === "open" && (item.accepted_decision_id === hit.id || item.proposed_decision_id === hit.id))
       if (links.length) hit.conflicts = links.map((item) => ({
         id: item.id, status: item.status, classification: item.classification,
