@@ -143,6 +143,15 @@ export default Plugin.define({
               }
             }
             const hits = [...candidates.values()];
+            // Explicit relationships are useful task-identity evidence when both
+            // ends are independently relevant to this task. They are a ranking
+            // hint only; they never make an otherwise unrelated record eligible.
+            const candidateIds = new Set(hits.map((hit) => hit.id));
+            for (const hit of hits) {
+              const relatedCandidates = (hit.relationships || [])
+                .filter((relationship) => candidateIds.has(relationship.targetId));
+              if (relatedCandidates.length) hit.contextScore += Math.min(0.4, relatedCandidates.length * 0.2);
+            }
             const crossProjectQuery = hasCrossProjectIntent(prompt);
             const ranked = hits.map((hit) => {
               const projectPreference = crossProjectQuery
@@ -158,9 +167,14 @@ export default Plugin.define({
               const sourceKind = hit.projectKey === project.key ? "current-project"
                 : hit.projectKey === "global" ? "global" : "cross-project";
               const sourceProject = hit.project || hit.projectKey || "unknown";
+              const provenance = Array.isArray(hit.provenance?.sourceRefs)
+                ? hit.provenance.sourceRefs.map((item) => (item.role || "unknown") + ":" + item.ref).join(",")
+                : "";
               const header = "### " + hit.title + " [source_project=" + sourceProject +
                 "; project_key=" + hit.projectKey + "; id=" + hit.id +
-                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind + "; confidence=" + (hit.confidenceLabel || "unknown") + "]";
+                "; type=" + hit.type + "; status=" + hit.status + "; source=" + sourceKind +
+                "; confidence=" + (hit.confidenceLabel || "unknown") +
+                (provenance ? "; provenance=" + provenance : "") + "]";
               const warnings = [
                 ...(hit.relationshipWarnings || []),
                 ...(hit.conflicts || []).map((c) =>
@@ -219,7 +233,10 @@ export default Plugin.define({
           const hits = await memory.search({ query: input.query, projectKey: project.key, scope, limit: input.limit || options.search.maxResults });
           return { content: hits.length ? hits.map((hit) =>
             "## " + hit.title + "\nid: " + hit.id + " | " + hit.type + " | " + hit.status +
-            (hit.confidenceLabel ? " | confidence=" + hit.confidenceLabel : "") + "\npath: " + hit.path + "\n" + hit.excerpt +
+            (hit.confidenceLabel ? " | confidence=" + hit.confidenceLabel : "") +
+            (Array.isArray(hit.provenance?.sourceRefs) && hit.provenance.sourceRefs.length
+              ? " | provenance=" + hit.provenance.sourceRefs.map((item) => (item.role || "unknown") + ":" + item.ref).join(",")
+              : "") + "\npath: " + hit.path + "\n" + hit.excerpt +
             ((hit.relationships || []).length ? "\nRELATIONSHIPS: " + hit.relationships.map((item) => item.type + " -> " + item.targetId).join("; ") : "") +
             ((hit.relationshipWarnings || []).length ? "\nRELATIONSHIP WARNINGS: " + hit.relationshipWarnings.join("\n") : "") +
             ((hit.conflicts || []).length ? "\nOPEN CONFLICTS: " + hit.conflicts.map((c) => c.id + " (" + c.classification + "): " + c.explanation + "; accepted " + c.acceptedDecisionId + " remains active").join("\n") : "")
