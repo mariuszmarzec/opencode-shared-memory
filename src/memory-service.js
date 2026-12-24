@@ -373,7 +373,14 @@ export class MemoryService {
         hit.signalScore = signalMatch.score;
         hit.matchedPaths = signalMatch.matchedPaths;
         hit.matchedSymbols = signalMatch.matchedSymbols;
-        hit.score = (Number(hit.score) || 0) + signalMatch.score * 2.5 - (confidence < 0.35 ? 1.5 : 0);
+        const createdAt = record.createdAt instanceof Date ? record.createdAt.getTime() : new Date(record.createdAt || 0).getTime();
+        const ageDays = Number.isFinite(createdAt) && createdAt > 0 ? Math.max(0, (Date.now() - createdAt) / 86400000) : Infinity;
+        const recencyScore = Number.isFinite(ageDays) ? 0.25 * Math.exp(-ageDays / 180) : 0;
+        const typeScore = record.type === "decision" && record.status === "accepted" ? 0.2
+          : ["architecture", "constraint", "convention"].includes(record.type) ? 0.12 : 0;
+        hit.recencyScore = recencyScore;
+        hit.typeScore = typeScore;
+        hit.score = (Number(hit.score) || 0) + signalMatch.score * 2.5 + recencyScore + typeScore - (confidence < 0.5 ? 0.5 : 0);
       }
     }
     if (taskSignals) hits.sort((a, b) => b.score - a.score || String(a.id).localeCompare(String(b.id)));
